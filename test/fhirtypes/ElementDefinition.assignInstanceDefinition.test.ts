@@ -158,5 +158,25 @@ describe('ElementDefinition', () => {
         'Cannot assign Period value: {"start":"2019-08-01","end":"2020-08-01"}. Value does not match element type: Address'
       );
     });
+
+    it('should throw ValueAlreadyAssignedError when the id of the resource is already assigned to a different value', () => {
+      const patientInstance = new InstanceDefinition();
+      patientInstance._instanceMeta.name = 'OtherPatient';
+      patientInstance._instanceMeta.sdType = 'Patient';
+      patientInstance._instanceMeta.usage = 'Inline';
+      patientInstance.resourceType = 'Patient';
+      patientInstance.id = 'other';
+
+      const bundle = fisher.fishForStructureDefinition('Bundle');
+      const resourceId = bundle.findElementByPath('entry.resource.id', fisher);
+      resourceId.assignValue('abc', true);
+      expect(resourceId.fixedId).toBe('abc');
+      const resource = bundle.findElementByPath('entry.resource', fisher);
+      expect(() => {
+        resource.assignValue(patientInstance, false, fisher);
+      }).toThrow(
+        'Cannot assign other to this element; a different string is already assigned: "abc".'
+      );
+    });
   });
 });
