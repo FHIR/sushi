@@ -684,7 +684,7 @@ export class ElementDefinition {
    * @returns {boolean} true if this element is a slice whose type is Extension
    */
   private isExtensionSlice(): boolean {
-    return this.sliceName != null && this.type?.some(type => type.code === 'Extension');
+    return !!(this.sliceName != null && this.type?.some(type => type.code === 'Extension'));
   }
 
   private isCopiedExtensionSlice(): boolean {
