@@ -83,6 +83,8 @@ export const LOGICAL_TARGET_EXTENSION =
   'http://hl7.org/fhir/tools/StructureDefinition/logical-target';
 export const IMPOSE_PROFILE_EXTENSION =
   'http://hl7.org/fhir/StructureDefinition/structuredefinition-imposeProfile';
+export const ADDITIONAL_RESOURCE_EXTENSION =
+  'http://hl7.org/fhir/tools/StructureDefinition/additional-resource';
 
 export function splitOnPathPeriods(path: string): string[] {
   return path.split(/\.(?![^\[]*\])/g); // match a period that isn't within square brackets
@@ -1438,6 +1440,12 @@ export function getUrlFromFshDefinition(
     fhirType = 'ValueSet';
   } else if (fshDefinition instanceof FshCodeSystem) {
     fhirType = 'CodeSystem';
+  } else if (
+    fshDefinition instanceof Instance &&
+    (fshDefinition.instanceOf === 'ValueSet' || fshDefinition.instanceOf === 'CodeSystem')
+  ) {
+    // match the default URL that the InstanceExporter assigns to definitional instances
+    fhirType = fshDefinition.instanceOf;
   } else {
     fhirType = 'StructureDefinition';
   }
@@ -1518,6 +1526,20 @@ export function isModifierExtension(extension: any): boolean {
   return (
     extension?.snapshot?.element.find((el: ElementDefinition) => el.id === 'Extension')
       ?.isModifier === true
+  );
+}
+
+/**
+ * Determines if a StructureDefinition defines an additional resource, i.e. a resource type that
+ * is defined outside of the core specification.
+ * @param {any} structDef - the StructureDefinition JSON of the resource type
+ * @returns {boolean} true if the StructureDefinition is marked as an additional resource
+ */
+export function isAdditionalResource(structDef: any): boolean {
+  return (
+    structDef?.extension?.some(
+      (ext: any) => ext?.url === ADDITIONAL_RESOURCE_EXTENSION && ext.valueBoolean === true
+    ) ?? false
   );
 }
 

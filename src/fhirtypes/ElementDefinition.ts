@@ -6,6 +6,7 @@ import {
   isEmpty,
   isEqual,
   isMatch,
+  remove,
   uniqWith,
   upperFirst
 } from 'lodash';
@@ -133,6 +134,15 @@ const UNINHERITED_ED_EXTENSIONS = [
 
 const PROFILE_ELEMENT_EXTENSION =
   'http://hl7.org/fhir/StructureDefinition/elementdefinition-profile-element';
+
+// Type extensions the IG Publisher copies from the parent's type (see checkTypeDerivation)
+// See: https://github.com/hapifhir/org.hl7.fhir.core/blob/master/org.hl7.fhir.services/src/main/java/org/hl7/fhir/services/conformance/profile/ProfileUtilities.java
+const TYPE_EXTENSIONS_COPIED_FROM_PARENT = [
+  'http://hl7.org/fhir/StructureDefinition/elementdefinition-type-must-support',
+  'http://hl7.org/fhir/StructureDefinition/elementdefinition-pattern',
+  'http://hl7.org/fhir/StructureDefinition/obligation',
+  'http://hl7.org/fhir/tools/StructureDefinition/obligation'
+];
 
 export class ElementDefinitionType {
   private _actualCode: string;
@@ -646,6 +656,20 @@ export class ElementDefinition {
         diff.type = cloneDeep(this.type);
       }
     }
+    // Leave out type extensions that exactly match the original's, since the IG Publisher
+    // copies them from the parent's type. See: https://github.com/FHIR/sushi/issues/1575
+    diff.type?.forEach(diffType => {
+      const originalType = original.type?.find(t => t.code === diffType.code);
+      remove(
+        diffType.extension ?? [],
+        ext =>
+          TYPE_EXTENSIONS_COPIED_FROM_PARENT.includes(ext.url) &&
+          originalType?.extension?.some(originalExt => isEqual(originalExt, ext))
+      );
+      if (diffType.extension?.length === 0) {
+        delete diffType.extension;
+      }
+    });
     // If the original has a sliceName, the diff needs to have a sliceName, so use the original.
     if (original.sliceName && diff.sliceName == null) {
       diff.sliceName = original.sliceName;
@@ -3075,6 +3099,18 @@ export class ElementDefinition {
     }
 
     return this.slicing;
+  }
+
+  /**
+   * Determines if this element's slicing was already closed before any rules were applied to it in
+   * the current definition (for example, because a parent profile closed it). A slicing that the
+   * current definition closes itself does not count, since authors typically declare the slicing
+   * before adding its slices.
+   * @see {@link http://hl7.org/fhir/R4/profiling.html#reslicing}
+   * @returns {boolean} true if the element inherited a closed slicing
+   */
+  hasInheritedClosedSlicing(): boolean {
+    return this._original?.slicing?.rules === 'closed';
   }
 
   /**
