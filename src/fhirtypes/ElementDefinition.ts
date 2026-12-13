@@ -134,6 +134,8 @@ const UNINHERITED_ED_EXTENSIONS = [
 
 const PROFILE_ELEMENT_EXTENSION =
   'http://hl7.org/fhir/StructureDefinition/elementdefinition-profile-element';
+const CONTENT_REFERENCE_PROFILE_EXTENSION =
+  'http://hl7.org/fhir/StructureDefinition/contentReferenceProfile';
 
 // Type extensions the IG Publisher copies from the parent's type (see checkTypeDerivation)
 // See: https://github.com/hapifhir/org.hl7.fhir.core/blob/master/org.hl7.fhir.services/src/main/java/org/hl7/fhir/services/conformance/profile/ProfileUtilities.java
@@ -350,6 +352,7 @@ export class ElementDefinition {
   private _original: ElementDefinition;
   private _edStructureDefinition: StructureDefinition;
   private _replacementProps: string[][];
+  private _unfoldedContentReferenceProfile: string;
 
   /**
    * Constructs a new ElementDefinition with the given ID.
@@ -2889,6 +2892,240 @@ export class ElementDefinition {
   }
 
   /**
+   * Applies the contentReferenceProfile extension that applies to this element. The children and slices
+   * of the referenced element are imported into this element's StructureDefinition, and the referenced
+   * element's slicing and type are applied to this element. Elements that the receiving profile
+   * already defines keep their own values: they only receive a missing slicing, assigned value and
+   * reference, the types that both elements allow, and the stricter cardinality. Only one level of
+   * reference is followed; references on imported elements are resolved when a path reaches them.
+   *
+   * The cardinality of the referenced element and the minimum of its slices are not applied. They
+   * describe the list that the referenced element is in, while the reference applies to each
+   * occurrence of this element. The slices are imported so that rule paths can name them.
+   *
+   * This is intended for the private StructureDefinition copies that the InstanceExporter works on.
+   * Problems with the reference are logged once per element.
+   * @see {@link https://hl7.org/fhir/6.0.0-snapshot1/profiling.html#recurse}
+   * @param {Fishable} fisher - A fishable implementation for finding definitions and metadata
+   * @param {SourceInfo} sourceInfo - Source info of the rule being processed, used when logging problems
+   * @param {boolean} repeat - false to leave the reference alone when it was already applied to an
+   *   element that contains this one. A required element that refers back to itself would otherwise
+   *   be followed without end when no rule path sets the depth.
+   * @returns {boolean} true if this call imported content, false if there was nothing to import
+   */
+  unfoldContentReferenceProfile(fisher: Fishable, sourceInfo?: SourceInfo, repeat = true): boolean {
+    const reference = this.getContentReferenceProfile();
+    if (reference == null || this._unfoldedContentReferenceProfile === reference) {
+      return false;
+    }
+    if (
+      !repeat &&
+      this.getAllParents().some(parent => parent._unfoldedContentReferenceProfile === reference)
+    ) {
+      return false;
+    }
+    // Remember the reference so that content is imported once and problems are reported once
+    this._unfoldedContentReferenceProfile = reference;
+    const target = this.resolveContentReferenceProfile(reference, fisher, sourceInfo);
+    if (target == null) {
+      return false;
+    }
+    if (target.children(true).length === 0) {
+      // A slice or a content reference that its profile does not constrain further has no children yet
+      target.unfold(fisher);
+    }
+    const sourceElements = [
+      ...target.children(),
+      ...flatten(target.getSlices().map(slice => [slice, ...slice.children()]))
+    ];
+    if (sourceElements.length === 0) {
+      return false;
+    }
+    this.applyContentReferenceProfileSlicingAndType(target, target.children(true).length > 0);
+    sourceElements.forEach(source => {
+      const imported = source.clone();
+      const suffix = source.id.slice(target.id.length);
+      if (/^[:/]/.test(suffix)) {
+        // A slice of the referenced element becomes a slice of this element,
+        // or a reslice when this element is itself a slice
+        const sliceEnd = suffix.indexOf('.');
+        const relativeSliceName = suffix.slice(1, sliceEnd < 0 ? undefined : sliceEnd);
+        imported.id = `${this.id}${this.sliceName ? '/' : ':'}${relativeSliceName}${
+          sliceEnd < 0 ? '' : suffix.slice(sliceEnd)
+        }`;
+        if (sliceEnd < 0) {
+          imported.sliceName = this.sliceName
+            ? `${this.sliceName}/${relativeSliceName}`
+            : relativeSliceName;
+          imported.min = 0;
+        }
+      } else {
+        imported.id = `${this.id}${suffix}`;
+      }
+      imported.structDef = this.structDef;
+      const existing = this.structDef.findElement(imported.id);
+      if (existing) {
+        existing.applyContentReferenceProfileElement(imported, source.children(true).length > 0);
+      } else {
+        this.structDef.addElement(imported);
+      }
+    });
+    return true;
+  }
+
+  /**
+   * Returns the value of the contentReferenceProfile extension that applies to this element. An
+   * element below a slice that does not carry the extension itself takes it from its counterpart on
+   * the sliced element, because the slice's children may have been unfolded before the extension was
+   * set there. A slice itself does not inherit the extension: its content comes from the referenced
+   * element's slice, or it opts in with an extension of its own.
+   * @returns {string} the reference, which is empty when the extension has no valueUri, or undefined
+   *   if no contentReferenceProfile applies
+   */
+  private getContentReferenceProfile(): string | undefined {
+    const own = this.extension?.find(e => e.url === CONTENT_REFERENCE_PROFILE_EXTENSION);
+    if (own != null) {
+      return own.valueUri ?? '';
+    }
+    if (this.sliceName != null || !this.id.includes(':')) {
+      return undefined;
+    }
+    return this.findConnectedSliceElement()?.getContentReferenceProfile();
+  }
+
+  /**
+   * Finds the element that a contentReferenceProfile refers to, and logs an error when there is none.
+   * The value is the canonical URL of a profile, followed by '#' and the id of an element in that
+   * profile. As in the validator, a value without the canonical URL is not resolved against this
+   * element's own profile.
+   * @param {string} reference - the value of the contentReferenceProfile extension
+   * @param {Fishable} fisher - A fishable implementation for finding definitions and metadata
+   * @param {SourceInfo} sourceInfo - Source info of the rule being processed, used when logging problems
+   * @returns {ElementDefinition} the referenced element in a copy of its profile, or undefined
+   */
+  private resolveContentReferenceProfile(
+    reference: string,
+    fisher: Fishable,
+    sourceInfo?: SourceInfo
+  ): ElementDefinition | undefined {
+    const separator = reference.indexOf('#');
+    if (separator <= 0 || separator === reference.length - 1) {
+      logger.error(
+        `Invalid contentReferenceProfile on ${this.id}: ${reference || 'no valueUri'}. The value ` +
+          "must be the canonical URL of a profile followed by '#' and an element id.",
+        sourceInfo
+      );
+      return undefined;
+    }
+    const url = reference.slice(0, separator);
+    const elementId = reference.slice(separator + 1);
+    const json = fishForFHIRBestVersion(
+      fisher,
+      url,
+      sourceInfo,
+      Type.Profile,
+      Type.Logical,
+      Type.Resource
+    );
+    if (json == null) {
+      logger.error(
+        `Cannot resolve contentReferenceProfile on ${this.id}: ${url} was not found.`,
+        sourceInfo
+      );
+      return undefined;
+    }
+    const target = StructureDefinition.fromJSON(json, false).findElement(elementId);
+    if (target == null) {
+      logger.error(
+        `Cannot resolve contentReferenceProfile on ${this.id}: ${url} has no element ${elementId}.`,
+        sourceInfo
+      );
+    }
+    return target;
+  }
+
+  /**
+   * Applies the slicing and the type of an element from a referenced profile to this element. A
+   * missing slicing is copied, unless this element is a slice, whose reslices belong to the slicing
+   * of the sliced element. A missing type is copied and replaces a contentReference when the
+   * referenced element supplies children. Otherwise the types are narrowed to those that both
+   * elements allow, since a referenced profile usually restricts a choice or adds a profile. Types
+   * that only the referenced element allows are ignored; the validator reports the conflict.
+   * @param {ElementDefinition} source - the element from the referenced profile
+   * @param {boolean} replaceContentReference - true when the referenced element supplies children
+   *   that can replace a contentReference on this element
+   */
+  private applyContentReferenceProfileSlicingAndType(
+    source: ElementDefinition,
+    replaceContentReference = true
+  ): void {
+    if (this.slicing == null && this.sliceName == null && source.slicing != null) {
+      this.slicing = cloneDeep(source.slicing);
+    }
+    if (source.type == null) {
+      return;
+    }
+    if (this.type == null) {
+      if (this.contentReference == null || replaceContentReference) {
+        this.type = cloneDeep(source.type);
+        delete this.contentReference;
+      }
+      return;
+    }
+    const narrowed = this.type.filter(t => source.type.some(s => s.code === t.code));
+    if (narrowed.length > 0) {
+      narrowed.forEach(t => {
+        const sourceType = source.type.find(s => s.code === t.code);
+        if (t.profile == null && sourceType.profile != null) {
+          t.profile = cloneDeep(sourceType.profile);
+        }
+        if (t.targetProfile == null && sourceType.targetProfile != null) {
+          t.targetProfile = cloneDeep(sourceType.targetProfile);
+        }
+      });
+      this.type = narrowed;
+    }
+  }
+
+  /**
+   * Applies an element imported through a contentReferenceProfile extension to this element, which
+   * the receiving profile already defines. Only what the export of an instance uses is applied: the
+   * slicing and type, an assigned value when this element has none, the stricter cardinality, and
+   * the element's own contentReferenceProfile. Everything else on this element is kept.
+   * The validator remains responsible for checking both sets of constraints together.
+   * @param {ElementDefinition} imported - the element imported from the referenced profile
+   * @param {boolean} replaceContentReference - true when the imported element supplies children
+   *   that can replace a contentReference on this element
+   */
+  private applyContentReferenceProfileElement(
+    imported: ElementDefinition,
+    replaceContentReference = true
+  ): void {
+    this.applyContentReferenceProfileSlicingAndType(imported, replaceContentReference);
+    const isAssignedValue = (key: string) => key.startsWith('fixed') || key.startsWith('pattern');
+    if (!Object.keys(this).some(isAssignedValue)) {
+      Object.keys(imported)
+        .filter(isAssignedValue)
+        .forEach(key => {
+          // @ts-ignore: Type 'any' is not assignable to type 'never'
+          this[key] = cloneDeep(imported[key]);
+        });
+    }
+    if (imported.min != null) {
+      this.min = this.min == null ? imported.min : Math.max(this.min, imported.min);
+    }
+    if (imported.max != null) {
+      const toNumber = (max: string) => (max === '*' ? Infinity : parseInt(max));
+      const max = Math.min(toNumber(this.max ?? '*'), toNumber(imported.max));
+      this.max = Number.isFinite(max) ? String(max) : '*';
+    }
+    const reference = imported.extension?.find(e => e.url === CONTENT_REFERENCE_PROFILE_EXTENSION);
+    if (reference && !this.extension?.some(e => e.url === CONTENT_REFERENCE_PROFILE_EXTENSION)) {
+      this.extension = [...(this.extension ?? []), cloneDeep(reference)];
+    }
+  }
+
+  /**
    * Returns an array of an ElementDefinition's unfolded children.
    * @param {ElementDefinition} targetElement - The ElementDefinition being unfolded
    * @param {boolean} recaptureSliceExtensions - Indicates whether or not slice extensions should be recaptured
@@ -3199,6 +3436,8 @@ export class ElementDefinition {
     const savedTreeChildren = this.treeChildren;
     this.treeChildren = undefined;
     const clone = cloneDeep(this);
+    // Content imported through a contentReferenceProfile stays with the original element
+    clone._unfoldedContentReferenceProfile = undefined;
     // Set the reference to the StructureDefinition and nearby ElementDefinitions again
     // we want the clone to know about the StructureDefinition, but not have any tree relationships
     this.structDef = clone.structDef = savedStructDef;
