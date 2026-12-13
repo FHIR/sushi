@@ -8621,6 +8621,557 @@ describe('InstanceExporter', () => {
       ]);
     });
 
+    // contentReferenceProfile: https://hl7.org/fhir/6.0.0-snapshot1/profiling.html#recurse
+    describe('with contentReferenceProfile', () => {
+      const contentReferenceProfileUrl =
+        'http://hl7.org/fhir/StructureDefinition/contentReferenceProfile';
+      const caretRule = (path: string, caretPath: string, value: any) => {
+        const rule = new CaretValueRule(path);
+        rule.caretPath = caretPath;
+        rule.value = value;
+        return rule;
+      };
+      const cardRule = (path: string, min: number, max: string) => {
+        const rule = new CardRule(path);
+        rule.min = min;
+        rule.max = max;
+        return rule;
+      };
+      const assignmentRule = (path: string, value: any) => {
+        const rule = new AssignmentRule(path);
+        rule.value = value;
+        return rule;
+      };
+      // * <path> ^slicing.discriminator[0].type = #value
+      // * <path> ^slicing.discriminator[0].path = "<discriminatorPath>"
+      // * <path> ^slicing.rules = #open
+      // * <path> contains <sliceName> 0..* and ...
+      const slicingRules = (path: string, discriminatorPath: string, ...sliceNames: string[]) => {
+        const containsRule = new ContainsRule(path);
+        sliceNames.forEach(name => containsRule.items.push({ name }));
+        return [
+          caretRule(path, 'slicing.discriminator[0].type', new FshCode('value')),
+          caretRule(path, 'slicing.discriminator[0].path', discriminatorPath),
+          caretRule(path, 'slicing.rules', new FshCode('open')),
+          containsRule,
+          ...sliceNames.map(name => cardRule(`${path}[${name}]`, 0, '*'))
+        ];
+      };
+      // The canonical URL of a profile in this test's package, followed by '#' and an element id
+      const elementOf = (profile: string, elementId = 'Questionnaire.item') =>
+        `${minimalConfig.canonical}/StructureDefinition/${profile}#${elementId}`;
+      // * <path> ^extension[0].url = "http://hl7.org/fhir/StructureDefinition/contentReferenceProfile"
+      // * <path> ^extension[0].valueUri = "<reference>"
+      const contentReferenceProfileRules = (path: string, reference: string) => [
+        caretRule(path, 'extension[0].url', contentReferenceProfileUrl),
+        caretRule(path, 'extension[0].valueUri', reference)
+      ];
+      const newInstance = (name: string, instanceOf: string) => {
+        const instance = new Instance(name);
+        instance.instanceOf = instanceOf;
+        instance.usage = 'Example';
+        instance.rules.push(assignmentRule('status', new FshCode('active')));
+        doc.instances.set(instance.name, instance);
+        return instance;
+      };
+      let recursiveInstance: Instance;
+
+      beforeEach(() => {
+        // Profile: RecursiveQuestionnaire
+        // Parent: Questionnaire
+        // * item.item ^extension[0].url = "http://hl7.org/fhir/StructureDefinition/contentReferenceProfile"
+        // * item.item ^extension[0].valueUri = "http://hl7.org/fhir/us/minimal/StructureDefinition/RecursiveQuestionnaire#Questionnaire.item"
+        // * item.text 1..1
+        // * item.readOnly 0..0
+        // * item ^slicing.discriminator[0].type = #value
+        // * item ^slicing.discriminator[0].path = "type"
+        // * item ^slicing.rules = #open
+        // * item contains group 0..* and question 0..*
+        // * item[group].type = #group
+        // * item[question].type = #string
+        // * item[question].item 0..0
+        const recursive = new Profile('RecursiveQuestionnaire');
+        recursive.parent = 'Questionnaire';
+        recursive.rules.push(
+          ...contentReferenceProfileRules('item.item', elementOf('RecursiveQuestionnaire')),
+          cardRule('item.text', 1, '1'),
+          cardRule('item.readOnly', 0, '0'),
+          ...slicingRules('item', 'type', 'group', 'question'),
+          assignmentRule('item[group].type', new FshCode('group')),
+          assignmentRule('item[question].type', new FshCode('string')),
+          cardRule('item[question].item', 0, '0')
+        );
+        doc.profiles.set(recursive.name, recursive);
+        recursiveInstance = newInstance('RecursiveInstance', 'RecursiveQuestionnaire');
+      });
+
+      it('should apply a reference that was declared after the slices were unfolded', () => {
+        // Profile: LateReferenceQuestionnaire
+        // Parent: Questionnaire
+        // * item ^slicing.discriminator[0].type = #value
+        // * item ^slicing.discriminator[0].path = "type"
+        // * item ^slicing.rules = #open
+        // * item contains group 0..* and question 0..*
+        // * item[group].type = #group
+        // * item[question].type = #string
+        // * item[question].item 0..0
+        // * item.item ^extension[0].url = "http://hl7.org/fhir/StructureDefinition/contentReferenceProfile"
+        // * item.item ^extension[0].valueUri = "http://hl7.org/fhir/us/minimal/StructureDefinition/LateReferenceQuestionnaire#Questionnaire.item"
+        const lateReference = new Profile('LateReferenceQuestionnaire');
+        lateReference.parent = 'Questionnaire';
+        lateReference.rules.push(
+          ...slicingRules('item', 'type', 'group', 'question'),
+          assignmentRule('item[group].type', new FshCode('group')),
+          assignmentRule('item[question].type', new FshCode('string')),
+          cardRule('item[question].item', 0, '0'),
+          ...contentReferenceProfileRules('item.item', elementOf('LateReferenceQuestionnaire'))
+        );
+        doc.profiles.set(lateReference.name, lateReference);
+        const instance = newInstance('LateReferenceInstance', 'LateReferenceQuestionnaire');
+        instance.rules.push(
+          assignmentRule('item[group].linkId', 'group-0'),
+          assignmentRule('item[group].text', 'Group 0'),
+          assignmentRule('item[group].item[group].linkId', 'group-1'),
+          assignmentRule('item[group].item[group].text', 'Group 1'),
+          assignmentRule('item[group].item[group].item[question].linkId', 'question'),
+          assignmentRule('item[group].item[group].item[question].text', 'Question')
+        );
+        const exported = exportInstance(instance);
+        expect(exported.item[0].type).toBe('group');
+        expect(exported.item[0].item[0].type).toBe('group');
+        expect(exported.item[0].item[0].item[0].type).toBe('string');
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      });
+
+      it('should assign named slices and implied values through nested groups', () => {
+        const depth = 6;
+        let path = '';
+        for (let i = 0; i < depth; i++) {
+          path += `${path ? '.' : ''}item[group]`;
+          recursiveInstance.rules.push(
+            assignmentRule(`${path}.linkId`, `group-${i}`),
+            assignmentRule(`${path}.text`, `Group ${i}`)
+          );
+        }
+        path += '.item[question]';
+        recursiveInstance.rules.push(
+          assignmentRule(`${path}.linkId`, 'question'),
+          assignmentRule(`${path}.text`, 'Question')
+        );
+        const exported = exportInstance(recursiveInstance);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+        let expected: any = { linkId: 'question', text: 'Question', type: 'string' };
+        for (let i = depth - 1; i >= 0; i--) {
+          expected = {
+            linkId: `group-${i}`,
+            text: `Group ${i}`,
+            type: 'group',
+            item: [expected]
+          };
+        }
+        expect(exported.item).toEqual([expected]);
+      });
+
+      it('should apply prohibitions from the referenced profile and its slices at a nested level', () => {
+        recursiveInstance.rules.push(
+          assignmentRule('item[group].linkId', 'outer'),
+          assignmentRule('item[group].text', 'Outer'),
+          assignmentRule('item[group].item[group].linkId', 'inner'),
+          assignmentRule('item[group].item[group].text', 'Inner'),
+          assignmentRule('item[group].item[group].readOnly', true),
+          assignmentRule('item[group].item[question].linkId', 'question'),
+          assignmentRule('item[group].item[question].text', 'Question'),
+          assignmentRule('item[group].item[question].item[0].linkId', 'invalid')
+        );
+        const exported = exportInstance(recursiveInstance);
+        expect(exported.item[0].item[0].readOnly).toBeUndefined();
+        expect(exported.item[0].item[1].item).toBeUndefined();
+        const errors = loggerSpy.getAllMessages('error');
+        expect(errors).toHaveLength(2);
+        expect(errors[0]).toMatch(
+          /The element or path you referenced does not exist: item\[group\]\.item\[group\]\.readOnly/
+        );
+        expect(errors[1]).toMatch(
+          /The element or path you referenced does not exist: item\[group\]\.item\[question\]\.item\.linkId/
+        );
+      });
+
+      it('should apply a referenced element from another profile and merge it into a derived profile', () => {
+        // Profile: ItemTypes (Questionnaire) -> UsesItemTypes -> DerivedQuestionnaire
+        const itemTypes = new Profile('ItemTypes');
+        itemTypes.parent = 'Questionnaire';
+        itemTypes.rules.push(
+          cardRule('item', 1, '*'),
+          ...contentReferenceProfileRules('item.item', elementOf('ItemTypes')),
+          assignmentRule('item.type', new FshCode('group')),
+          cardRule('item.text', 1, '1')
+        );
+        doc.profiles.set(itemTypes.name, itemTypes);
+
+        const usesItemTypes = new Profile('UsesItemTypes');
+        usesItemTypes.parent = 'Questionnaire';
+        usesItemTypes.rules.push(
+          ...contentReferenceProfileRules('item', elementOf('ItemTypes')),
+          cardRule('item.readOnly', 0, '0')
+        );
+        doc.profiles.set(usesItemTypes.name, usesItemTypes);
+
+        const derived = new Profile('DerivedQuestionnaire');
+        derived.parent = 'UsesItemTypes';
+        derived.rules.push(cardRule('item.item.definition', 0, '0'));
+        doc.profiles.set(derived.name, derived);
+
+        const instance = newInstance('DerivedInstance', 'DerivedQuestionnaire');
+        instance.rules.push(
+          assignmentRule('item[0].linkId', 'root'),
+          assignmentRule('item[0].text', 'Root'),
+          assignmentRule('item[0].readOnly', true),
+          assignmentRule('item[0].item[0].linkId', 'child'),
+          assignmentRule('item[0].item[0].text', 'Child'),
+          assignmentRule('item[0].item[0].definition', 'http://example.org/definition'),
+          assignmentRule('item[0].item[0].item[0].linkId', 'grandchild'),
+          assignmentRule('item[0].item[0].item[0].text', 'Grandchild')
+        );
+        const exported = exportInstance(instance);
+        expect(exported.item).toEqual([
+          {
+            linkId: 'root',
+            text: 'Root',
+            type: 'group',
+            item: [
+              {
+                linkId: 'child',
+                text: 'Child',
+                type: 'group',
+                item: [{ linkId: 'grandchild', text: 'Grandchild', type: 'group' }]
+              }
+            ]
+          }
+        ]);
+        const errors = loggerSpy.getAllMessages('error');
+        expect(errors).toHaveLength(2);
+        expect(errors[0]).toMatch(
+          /The element or path you referenced does not exist: item\.readOnly/
+        );
+        expect(errors[1]).toMatch(
+          /The element or path you referenced does not exist: item\.item\.definition/
+        );
+      });
+
+      it('should import slices that are defined on a child of the referenced element', () => {
+        const section = new Profile('SectionQuestionnaire');
+        section.parent = 'Questionnaire';
+        section.rules.push(
+          cardRule('item.text', 1, '1'),
+          ...slicingRules('item.item', 'type', 'group', 'question'),
+          assignmentRule('item.item[group].type', new FshCode('group')),
+          ...contentReferenceProfileRules('item.item[group]', elementOf('SectionQuestionnaire')),
+          assignmentRule('item.item[question].type', new FshCode('string')),
+          cardRule('item.item[question].item', 0, '0')
+        );
+        doc.profiles.set(section.name, section);
+
+        const instance = newInstance('SectionInstance', 'SectionQuestionnaire');
+        instance.rules.push(
+          assignmentRule('item[0].linkId', 'root'),
+          assignmentRule('item[0].text', 'Root'),
+          assignmentRule('item[0].type', new FshCode('group')),
+          assignmentRule('item[0].item[group].linkId', 'outer'),
+          assignmentRule('item[0].item[group].text', 'Outer'),
+          assignmentRule('item[0].item[group].item[group].linkId', 'inner'),
+          assignmentRule('item[0].item[group].item[group].text', 'Inner'),
+          assignmentRule('item[0].item[group].item[group].item[question].linkId', 'question'),
+          assignmentRule('item[0].item[group].item[group].item[question].text', 'Question'),
+          assignmentRule('item[0].item[group].item[question].linkId', 'other'),
+          assignmentRule('item[0].item[group].item[question].text', 'Other'),
+          assignmentRule('item[0].item[group].item[question].item[0].linkId', 'invalid')
+        );
+        const exported = exportInstance(instance);
+        expect(exported.item).toEqual([
+          {
+            linkId: 'root',
+            text: 'Root',
+            type: 'group',
+            item: [
+              {
+                linkId: 'outer',
+                text: 'Outer',
+                type: 'group',
+                item: [
+                  {
+                    linkId: 'inner',
+                    text: 'Inner',
+                    type: 'group',
+                    item: [{ linkId: 'question', text: 'Question', type: 'string' }]
+                  },
+                  { linkId: 'other', text: 'Other', type: 'string' }
+                ]
+              }
+            ]
+          }
+        ]);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(1);
+        expect(loggerSpy.getLastMessage('error')).toMatch(
+          /The element or path you referenced does not exist: item\.item\[group\]\.item\[question\]\.item\.linkId/
+        );
+      });
+
+      it('should apply referenced values to a required element regardless of the instances exported before it', () => {
+        const fixedItem = new Profile('FixedItem');
+        fixedItem.parent = 'Questionnaire';
+        fixedItem.rules.push(
+          assignmentRule('item.linkId', 'fixed'),
+          assignmentRule('item.type', new FshCode('display')),
+          cardRule('item.text', 1, '1'),
+          assignmentRule('item.text', 'Fixed')
+        );
+        doc.profiles.set(fixedItem.name, fixedItem);
+
+        const requiredFixedItem = new Profile('RequiredFixedItem');
+        requiredFixedItem.parent = 'Questionnaire';
+        requiredFixedItem.rules.push(
+          cardRule('item', 1, '1'),
+          ...contentReferenceProfileRules('item', elementOf('FixedItem'))
+        );
+        doc.profiles.set(requiredFixedItem.name, requiredFixedItem);
+
+        const alone = newInstance('AloneInstance', 'RequiredFixedItem');
+        const exportedAlone = exportInstance(alone);
+        expect(exportedAlone.item).toEqual([{ linkId: 'fixed', type: 'display', text: 'Fixed' }]);
+        const walking = newInstance('WalkingInstance', 'RequiredFixedItem');
+        walking.rules.push(assignmentRule('item[0].linkId', 'fixed'));
+        exportInstance(walking);
+        const after = newInstance('AfterInstance', 'RequiredFixedItem');
+        const exportedAfter = exportInstance(after);
+        expect(exportedAfter.item).toEqual(exportedAlone.item);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      });
+
+      it('should assign a reslice when the slice that it extends comes from a referenced element', () => {
+        const slicedLibrary = new Profile('SlicedLibrary');
+        slicedLibrary.parent = 'Questionnaire';
+        slicedLibrary.rules.push(
+          ...slicingRules('item', 'type', 'group'),
+          assignmentRule('item[group].type', new FshCode('group')),
+          cardRule('item.text', 1, '1')
+        );
+        doc.profiles.set(slicedLibrary.name, slicedLibrary);
+
+        const reslicing = new Profile('ReslicingQuestionnaire');
+        reslicing.parent = 'Questionnaire';
+        reslicing.rules.push(
+          ...slicingRules('item', 'linkId', 'outer'),
+          assignmentRule('item[outer].linkId', 'outer'),
+          ...contentReferenceProfileRules('item[outer]', elementOf('SlicedLibrary'))
+        );
+        doc.profiles.set(reslicing.name, reslicing);
+
+        const usesReslicing = new Profile('UsesReslicingQuestionnaire');
+        usesReslicing.parent = 'Questionnaire';
+        usesReslicing.rules.push(
+          ...contentReferenceProfileRules('item', elementOf('ReslicingQuestionnaire'))
+        );
+        doc.profiles.set(usesReslicing.name, usesReslicing);
+
+        const instance = newInstance('UsesReslicingInstance', 'UsesReslicingQuestionnaire');
+        instance.rules.push(
+          assignmentRule('item[outer][group].linkId', 'outer'),
+          assignmentRule('item[outer][group].text', 'Outer group')
+        );
+        const exported = exportInstance(instance);
+        expect(exported.item).toEqual([{ linkId: 'outer', type: 'group', text: 'Outer group' }]);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      });
+
+      it('should not require a slice at a nested level because the referenced element requires it', () => {
+        const header = new Profile('HeaderQuestionnaire');
+        header.parent = 'Questionnaire';
+        header.rules.push(
+          ...slicingRules('item', 'type', 'header', 'group'),
+          cardRule('item[header]', 1, '1'),
+          assignmentRule('item[header].type', new FshCode('display')),
+          assignmentRule('item[group].type', new FshCode('group')),
+          ...contentReferenceProfileRules('item.item', elementOf('HeaderQuestionnaire'))
+        );
+        doc.profiles.set(header.name, header);
+        const flatRules = () => [
+          assignmentRule('item[header].linkId', 'header'),
+          assignmentRule('item[group].linkId', 'group')
+        ];
+        const flat = [
+          { type: 'display', linkId: 'header' },
+          { type: 'group', linkId: 'group' }
+        ];
+        const before = newInstance('FlatBeforeInstance', 'HeaderQuestionnaire');
+        before.rules.push(...flatRules());
+        expect(exportInstance(before).item).toEqual(flat);
+        const nested = newInstance('NestedInstance', 'HeaderQuestionnaire');
+        nested.rules.push(
+          ...flatRules(),
+          assignmentRule('item[group].item[group].linkId', 'inner')
+        );
+        expect(exportInstance(nested).item).toEqual([
+          flat[0],
+          { ...flat[1], item: [{ type: 'group', linkId: 'inner' }] }
+        ]);
+        // the profile copy that the exporter keeps now has the imported slices
+        const after = newInstance('FlatAfterInstance', 'HeaderQuestionnaire');
+        after.rules.push(...flatRules());
+        expect(exportInstance(after).item).toEqual(flat);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      });
+
+      it('should stop at a required element that refers back to the element that contains it', () => {
+        const endless = new Profile('EndlessQuestionnaire');
+        endless.parent = 'Questionnaire';
+        endless.rules.push(
+          assignmentRule('item.type', new FshCode('group')),
+          cardRule('item.item', 1, '*'),
+          ...contentReferenceProfileRules('item.item', elementOf('EndlessQuestionnaire'))
+        );
+        doc.profiles.set(endless.name, endless);
+        const instance = newInstance('EndlessInstance', 'EndlessQuestionnaire');
+        instance.rules.push(assignmentRule('item[0].linkId', 'root'));
+        const exported = exportInstance(instance);
+        // the implied type is set as far as the reference is followed: one level below the rule paths
+        expect(exported.item).toEqual([
+          { linkId: 'root', type: 'group', item: [{ type: 'group' }] }
+        ]);
+        expect(loggerSpy.getAllMessages('error').join('\n')).toMatch(
+          /Element Questionnaire\.item\.item\.item has minimum cardinality 1 but occurs 0 time\(s\)\./
+        );
+      });
+
+      it('should imply a value on a choice element that the referenced element restricts', () => {
+        const initialLibrary = new Profile('InitialLibrary');
+        initialLibrary.parent = 'Questionnaire';
+        const onlyInteger = new OnlyRule('item.initial.value[x]');
+        onlyInteger.types = [{ type: 'integer' }];
+        initialLibrary.rules.push(
+          cardRule('item.initial', 1, '1'),
+          onlyInteger,
+          assignmentRule('item.initial.valueInteger', 42)
+        );
+        doc.profiles.set(initialLibrary.name, initialLibrary);
+
+        const usesInitialLibrary = new Profile('UsesInitialLibrary');
+        usesInitialLibrary.parent = 'Questionnaire';
+        usesInitialLibrary.rules.push(
+          ...contentReferenceProfileRules('item', elementOf('InitialLibrary'))
+        );
+        doc.profiles.set(usesInitialLibrary.name, usesInitialLibrary);
+
+        const instance = newInstance('InitialInstance', 'UsesInitialLibrary');
+        instance.rules.push(
+          assignmentRule('item[0].linkId', 'root'),
+          assignmentRule('item[0].type', new FshCode('integer'))
+        );
+        const exported = exportInstance(instance);
+        expect(exported.item).toEqual([
+          { linkId: 'root', type: 'integer', initial: [{ valueInteger: 42 }] }
+        ]);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      });
+
+      // https://github.com/FHIR/sushi/issues/699
+      it('should assign an extension that the referenced element declares on nested items', () => {
+        const itemHint = new Extension('ItemHint');
+        doc.extensions.set(itemHint.name, itemHint);
+
+        const hinted = new Profile('HintedQuestionnaire');
+        hinted.parent = 'Questionnaire';
+        const hintContains = new ContainsRule('item.extension');
+        hintContains.items.push({ name: 'hint', type: 'ItemHint' });
+        hinted.rules.push(
+          hintContains,
+          cardRule('item.extension[hint]', 0, '1'),
+          ...contentReferenceProfileRules('item.item', elementOf('HintedQuestionnaire'))
+        );
+        doc.profiles.set(hinted.name, hinted);
+
+        const instance = newInstance('HintedInstance', 'HintedQuestionnaire');
+        instance.rules.push(
+          assignmentRule('item[0].linkId', '1'),
+          assignmentRule('item[0].type', new FshCode('group')),
+          assignmentRule('item[0].extension[hint].valueString', 'root hint'),
+          assignmentRule('item[0].item[0].linkId', '1.1'),
+          assignmentRule('item[0].item[0].type', new FshCode('group')),
+          assignmentRule('item[0].item[0].extension[hint].valueString', 'nested hint'),
+          assignmentRule('item[0].item[0].item[0].linkId', '1.1.1'),
+          assignmentRule('item[0].item[0].item[0].type', new FshCode('display')),
+          assignmentRule('item[0].item[0].item[0].extension[hint].valueString', 'deep hint')
+        );
+        const exported = exportInstance(instance);
+        const hint = (valueString: string) => [
+          { url: 'http://hl7.org/fhir/us/minimal/StructureDefinition/ItemHint', valueString }
+        ];
+        expect(exported.item).toEqual([
+          {
+            linkId: '1',
+            type: 'group',
+            extension: hint('root hint'),
+            item: [
+              {
+                linkId: '1.1',
+                type: 'group',
+                extension: hint('nested hint'),
+                item: [{ linkId: '1.1.1', type: 'display', extension: hint('deep hint') }]
+              }
+            ]
+          }
+        ]);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      });
+
+      it('should not change the exported profiles', () => {
+        sdExporter.export();
+        const exportedProfiles = cloneDeep(pkg.profiles.map(profile => profile.toJSON()));
+        recursiveInstance.rules.push(
+          assignmentRule('item[group].linkId', 'outer'),
+          assignmentRule('item[group].text', 'Outer'),
+          assignmentRule('item[group].item[group].linkId', 'inner'),
+          assignmentRule('item[group].item[group].text', 'Inner'),
+          assignmentRule('item[group].item[group].item[question].linkId', 'question'),
+          assignmentRule('item[group].item[group].item[question].text', 'Question')
+        );
+        exporter.exportInstance(recursiveInstance);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+        expect(pkg.profiles.map(profile => profile.toJSON())).toEqual(exportedProfiles);
+      });
+
+      it('should log an error once when a contentReferenceProfile cannot be resolved', () => {
+        const broken = new Profile('BrokenQuestionnaire');
+        broken.parent = 'Questionnaire';
+        broken.rules.push(
+          ...contentReferenceProfileRules(
+            'item.item',
+            'http://example.org/StructureDefinition/Missing#Questionnaire.item'
+          )
+        );
+        doc.profiles.set(broken.name, broken);
+        const instance = newInstance('BrokenInstance', 'BrokenQuestionnaire');
+        instance.rules.push(
+          assignmentRule('item[0].linkId', 'root'),
+          assignmentRule('item[0].type', new FshCode('group')),
+          assignmentRule('item[0].item[0].linkId', 'child'),
+          assignmentRule('item[0].item[0].text', 'Child'),
+          assignmentRule('item[0].item[0].type', new FshCode('display'))
+        );
+        const exported = exportInstance(instance);
+        expect(exported.item).toEqual([
+          {
+            linkId: 'root',
+            type: 'group',
+            item: [{ linkId: 'child', text: 'Child', type: 'display' }]
+          }
+        ]);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(1);
+        expect(loggerSpy.getLastMessage('error')).toMatch(
+          /Cannot resolve contentReferenceProfile on Questionnaire\.item\.item: http:\/\/example\.org\/StructureDefinition\/Missing was not found\./
+        );
+      });
+    });
+
     // Validating required elements
     it('should log an error when a required element is not present', () => {
       const cardRule = new CardRule('active');
