@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { cloneDeep } from 'lodash';
 import { IGExporter } from '../../src/ig';
 import { Package } from '../../src/export';
@@ -11,9 +11,6 @@ import { minimalConfig } from '../utils/minimalConfig';
 import { getTestFHIRDefinitions } from '../testhelpers';
 
 describe('IGExporter', () => {
-  // Track temp files/folders for cleanup
-  temp.track();
-
   describe('#configured-pagecontent', () => {
     let tempOut: string;
     let config: Configuration;
@@ -25,7 +22,7 @@ describe('IGExporter', () => {
     });
 
     beforeEach(() => {
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfig);
       config.pages = [
         { nameUrl: 'index.md', title: 'Example Home' },
@@ -37,10 +34,6 @@ describe('IGExporter', () => {
         { nameUrl: 'generated.md', title: 'A generated page that does not exist yet' }
       ];
       loggerSpy.reset();
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should not copy configured page content files', () => {

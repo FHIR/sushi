@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import cloneDeep from 'lodash/cloneDeep';
 import { IGExporter } from '../../src/ig';
 import { Package } from '../../src/export';
@@ -9,22 +9,15 @@ import { minimalConfig } from '../utils/minimalConfig';
 import { Configuration } from '../../src/fshtypes';
 
 describe('IGExporter', () => {
-  // Track temp files/folders for cleanup
-  temp.track();
-
   describe('#ig-ini', () => {
     let configWithTemplate: Configuration;
     let tempOut: string;
 
     beforeEach(() => {
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       configWithTemplate = cloneDeep(minimalConfig);
       configWithTemplate.template = 'hl7.fhir.template#0.0.5';
       loggerSpy.reset();
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should do nothing when template is undefined and ig.ini is not provided', () => {

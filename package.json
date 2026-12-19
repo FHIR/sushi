@@ -5,7 +5,7 @@
   "scripts": {
     "prepare:antlr-types": "node dev/prepareAntlrTypes.mjs",
     "prebuild": "npm run prepare:antlr-types",
-    "build": "del-cli dist && tsc && copyfiles -u 3 \"src/utils/init-project/*\" dist/utils/init-project",
+    "build": "del-cli dist && tsc && node -e \"require('node:fs').cpSync('src/utils/init-project', 'dist/utils/init-project', { recursive: true })\"",
     "prebuild:watch": "npm run prepare:antlr-types",
     "build:watch": "tsc -w",
     "build:grammar": "bash antlr/gradlew -p antlr generateGrammarSource",
@@ -67,13 +67,11 @@
     "@types/opener": "^1.4.3",
     "@types/readline-sync": "^1.4.8",
     "@types/semver": "^7.8.0",
-    "@types/temp": "^0.9.4",
     "@types/text-table": "^0.2.5",
     "@types/valid-url": "^1.0.7",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
     "@typescript-eslint/parser": "^8.76.0",
     "acorn": "^8.19.2",
-    "copyfiles": "^2.4.1",
     "del-cli": "^8.0.1",
     "diff": "^9.0.0",
     "diff2html-cli": "^6.2.4",
@@ -108,11 +106,25 @@
     "sanitize-filename": "^1.6.5",
     "sax": "^2.0.0",
     "semver": "^7.8.6",
-    "temp": "^0.9.4",
     "text-table": "^0.2.0",
     "title-case": "^4.3.2",
     "valid-url": "^1.0.9",
     "winston": "^3.19.0",
     "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "@jest/reporters": {
+      "glob": "15.0.9"
+    },
+    "jest-config": {
+      "glob": "15.0.9"
+    },
+    "jest-runtime": {
+      "glob": "15.0.9"
+    },
+    "test-exclude": {
+      "glob": "15.0.9",
+      "minimatch": "11.0.19"
+    }
   }
 }
