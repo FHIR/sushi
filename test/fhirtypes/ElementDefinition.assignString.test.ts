@@ -859,6 +859,28 @@ describe('ElementDefinition', () => {
       }).toThrow('Cannot assign string value: invalid id. Value does not match element type: id');
     });
 
+    // Assigning the id of a resource, which the R4 definitions type as a string
+    it('should assign a string to the id of a resource as an id', () => {
+      const id = patient.elements.find(e => e.id === 'Patient.id');
+      id.assignValue('liquid');
+      expect(id.patternId).toBe('liquid');
+      expect(id.patternString).toBeUndefined();
+    });
+
+    it('should assign a string to the id of a resource as an id (exactly)', () => {
+      const id = patient.elements.find(e => e.id === 'Patient.id');
+      id.assignValue('liquid', true);
+      expect(id.fixedId).toBe('liquid');
+      expect(id.fixedString).toBeUndefined();
+    });
+
+    it('should assign a string to the id of an element as a string', () => {
+      const contactId = patient.elements.find(e => e.id === 'Patient.contact.id');
+      contactId.assignValue('foo bar', true);
+      expect(contactId.fixedString).toBe('foo bar');
+      expect(contactId.fixedId).toBeUndefined();
+    });
+
     // Assigning markdown
     it('should assign a string to a markdown', () => {
       const description = capabilityStatement.elements.find(
