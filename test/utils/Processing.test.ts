@@ -583,6 +583,74 @@ describe('Processing', () => {
       expect(configOnDisk.dependencies).toEqual(updatedDependencies);
     });
 
+    it('should preserve comments, quoting, spacing and line endings outside updated versions', async () => {
+      const input = [
+        'FSHOnly: true',
+        'canonical: http://example.org',
+        'fhirVersion: 4.0.1',
+        'publisher:',
+        '  name: Example',
+        '  url: http://example.org',
+        '  # email: test@example.org',
+        '',
+        '# Keep 1.0.0 here',
+        'dependencies:',
+        '  HL7.FHIR.US.CORE:   "1.0.0"  # core',
+        "  hl7.fhir.uv.genomics-reporting: { version: '1.0.0-beta', id: genomics }",
+        '  hl7.fhir.us.mcode:',
+        '    # MCODE version',
+        '    version: 1.0.0 # mcode',
+        '  hl7.fhir.uv.vhdir: "current"',
+        '',
+        '# End of config'
+      ].join('\r\n');
+      fs.writeFileSync(config.filePath, input);
+      config = readConfig(tempRoot);
+      keyInSpy.mockReturnValueOnce(true);
+      expect(await updateExternalDependencies(config, registryClientMock)).toBe(true);
+      expect(fs.readFileSync(config.filePath, 'utf8')).toBe(
+        input
+          .replace('"1.0.0"', '"3.1.0"')
+          .replace("'1.0.0-beta'", "'3.5.0'")
+          .replace('1.0.0 # mcode', '2.1.1 # mcode')
+      );
+    });
+
+    it('should fill missing versions in empty scalars and block and flow mappings', async () => {
+      const input = [
+        'FSHOnly: true',
+        'canonical: http://example.org',
+        'fhirVersion: 4.0.1',
+        'dependencies:',
+        '  hl7.fhir.us.core: # core',
+        '  hl7.fhir.uv.genomics-reporting: {id: genomics}',
+        '  hl7.fhir.us.mcode:',
+        '    id: mcode # keep this'
+      ].join('\n');
+      fs.writeFileSync(config.filePath, input);
+      config = readConfig(tempRoot);
+      keyInSpy.mockReturnValueOnce(true);
+      expect(await updateExternalDependencies(config, registryClientMock)).toBe(true);
+      expect(fs.readFileSync(config.filePath, 'utf8')).toBe(
+        input
+          .replace('# core', '3.1.0 # core')
+          .replace('{id:', '{version: 3.5.0, id:')
+          .replace('id: mcode', 'version: 2.1.1\n    id: mcode')
+      );
+      expect(readConfig(tempRoot).dependencies).toEqual(config.dependencies);
+    });
+
+    it('should leave all versions unchanged if a version is shared through an anchor', async () => {
+      const input =
+        fs.readFileSync(config.filePath, 'utf8').replace('2.0.0', '&shared 2.0.0') +
+        'other: *shared\n';
+      fs.writeFileSync(config.filePath, input);
+      keyInSpy.mockReturnValueOnce(true);
+      expect(await updateExternalDependencies(config, registryClientMock)).toBe(false);
+      expect(fs.readFileSync(config.filePath, 'utf8')).toBe(input);
+      expect(config.dependencies.find(dep => dep.id === 'mcode').version).toBe('2.0.1');
+    });
+
     it('should display a list of the available version updates', async () => {
       keyInSpy.mockReturnValueOnce(true);
       const result = await updateExternalDependencies(config, registryClientMock);
@@ -625,6 +693,7 @@ describe('Processing', () => {
         }
       ];
       const configOnDisk = readConfig(tempRoot);
+      expect(config.dependencies).toEqual(originalDependencies);
       expect(configOnDisk.dependencies).toEqual(originalDependencies);
     });
 
