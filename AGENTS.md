@@ -106,12 +106,9 @@ beforeEach(() => {
 
 ## Dependency constraints
 
-Several packages are intentionally held back from major upgrades (see `DEPENDENCY-NOTES.md`):
+Check dependency engine requirements against the supported Node.js range (`^22.22.2 || ^24.15.0 || >=26.0.0`). CI runs lint on the latest Node.js 22 release.
 
-- `html-minifier-terser` — held at v5; v6 made APIs async which would require pervasive refactoring.
-- Check dependency engine requirements against the supported Node.js range (`^22.22.2 || ^24.15.0 || >=26.0.0`). CI runs lint on the latest Node.js 22 release.
-
-Do **not** bump these without reading `DEPENDENCY-NOTES.md` and understanding the constraint.
+Read `DEPENDENCY-NOTES.md` before upgrading packages with deferred major updates.
 
 ## Code style
 
