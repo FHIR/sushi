@@ -13,7 +13,7 @@ import {
   readdirSync,
   readFileSync
 } from 'fs-extra';
-import junk from 'junk';
+import { isJunk } from 'junk';
 import { getPredefinedResourcePaths, PREDEFINED_PACKAGE_NAME } from './predefinedResources';
 import { Package } from '../export';
 import {
@@ -549,7 +549,7 @@ export class IGExporter {
                 generation: page.fileType === 'md' ? 'markdown' : 'html'
               });
             }
-          } else if (!junk.is(path.basename(pagePath))) {
+          } else if (!isJunk(path.basename(pagePath))) {
             invalidFileTypeIncluded = true;
           }
         });
@@ -583,7 +583,7 @@ export class IGExporter {
       if (existsSync(inputPageContentPath)) {
         for (const contentFile of readdirSync(inputPageContentPath)) {
           const fileType = contentFile.slice(contentFile.lastIndexOf('.') + 1);
-          if (!(fileType === 'md' || fileType === 'xml') && !junk.is(path.basename(contentFile))) {
+          if (!(fileType === 'md' || fileType === 'xml') && !isJunk(path.basename(contentFile))) {
             invalidFileTypeIncluded = true;
           }
         }

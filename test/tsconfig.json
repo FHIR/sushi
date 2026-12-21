@@ -1,9 +1,9 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "strictNullChecks": false,
-    "noEmit": true,
-    "types": ["jest", "node"]
+    "rootDir": "..",
+    "isolatedModules": true,
+    "noEmit": true
   },
   "include": [
     "./**/*.ts"

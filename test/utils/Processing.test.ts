@@ -2,7 +2,7 @@ import axios from 'axios';
 import child_process from 'child_process';
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { minimalConfig } from './minimalConfig';
 import { loggerSpy } from '../testhelpers/loggerSpy';
 import {
@@ -63,8 +63,6 @@ const NUM_R4_AUTO_DEPENDENCIES_HIGH = 1;
 const NUM_R5_AUTO_DEPENDENCIES = 3;
 
 describe('Processing', () => {
-  temp.track();
-
   describe('#isSupportedFHIRVersion', () => {
     it('should support published version >= 4.0.1', () => {
       expect(isSupportedFHIRVersion('4.0.1')).toBe(true);
@@ -89,7 +87,7 @@ describe('Processing', () => {
     let tempRoot: string;
 
     beforeAll(() => {
-      tempRoot = temp.mkdirSync('sushi-test');
+      tempRoot = createTempDir();
       fs.mkdirpSync(path.join(tempRoot, 'has-fsh', 'fsh')); // TODO: Tests legacy support. Remove when no longer supported.
       fs.mkdirpSync(path.join(tempRoot, 'has-input-fsh', 'input', 'fsh'));
       fs.mkdirpSync(path.join(tempRoot, 'has-input', 'input'));
@@ -102,10 +100,6 @@ describe('Processing', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should find a path to the current working directory when no input folder is specified', () => {
@@ -165,17 +159,13 @@ describe('Processing', () => {
     let emptyDirSpy: jest.SpyInstance;
 
     beforeAll(() => {
-      tempRoot = temp.mkdirSync('sushi-test');
+      tempRoot = createTempDir();
       fs.mkdirSync(path.join(tempRoot, 'my-input'));
     });
 
     beforeEach(() => {
       emptyDirSpy = jest.spyOn(fs, 'emptyDirSync').mockImplementation(() => '');
       emptyDirSpy.mockReset();
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should use and create the output directory when it is provided', () => {
@@ -510,7 +500,7 @@ describe('Processing', () => {
     let registryClientMock: MockProxy<RegistryClient>;
 
     beforeAll(() => {
-      tempRoot = temp.mkdirSync('sushi-test');
+      tempRoot = createTempDir();
     });
 
     beforeEach(() => {
@@ -546,10 +536,6 @@ describe('Processing', () => {
       keyInSpy.mockReset();
     });
 
-    afterAll(() => {
-      temp.cleanupSync();
-    });
-
     it('should update versioned dependencies in the configuration', async () => {
       keyInSpy.mockReturnValueOnce(true);
       const result = await updateExternalDependencies(config, registryClientMock);
@@ -581,6 +567,74 @@ describe('Processing', () => {
       expect(config.dependencies).toEqual(updatedDependencies);
       const configOnDisk = readConfig(tempRoot);
       expect(configOnDisk.dependencies).toEqual(updatedDependencies);
+    });
+
+    it('should preserve comments, quoting, spacing and line endings outside updated versions', async () => {
+      const input = [
+        'FSHOnly: true',
+        'canonical: http://example.org',
+        'fhirVersion: 4.0.1',
+        'publisher:',
+        '  name: Example',
+        '  url: http://example.org',
+        '  # email: test@example.org',
+        '',
+        '# Keep 1.0.0 here',
+        'dependencies:',
+        '  HL7.FHIR.US.CORE:   "1.0.0"  # core',
+        "  hl7.fhir.uv.genomics-reporting: { version: '1.0.0-beta', id: genomics }",
+        '  hl7.fhir.us.mcode:',
+        '    # MCODE version',
+        '    version: 1.0.0 # mcode',
+        '  hl7.fhir.uv.vhdir: "current"',
+        '',
+        '# End of config'
+      ].join('\r\n');
+      fs.writeFileSync(config.filePath, input);
+      config = readConfig(tempRoot);
+      keyInSpy.mockReturnValueOnce(true);
+      expect(await updateExternalDependencies(config, registryClientMock)).toBe(true);
+      expect(fs.readFileSync(config.filePath, 'utf8')).toBe(
+        input
+          .replace('"1.0.0"', '"3.1.0"')
+          .replace("'1.0.0-beta'", "'3.5.0'")
+          .replace('1.0.0 # mcode', '2.1.1 # mcode')
+      );
+    });
+
+    it('should fill missing versions in empty scalars and block and flow mappings', async () => {
+      const input = [
+        'FSHOnly: true',
+        'canonical: http://example.org',
+        'fhirVersion: 4.0.1',
+        'dependencies:',
+        '  hl7.fhir.us.core: # core',
+        '  hl7.fhir.uv.genomics-reporting: {id: genomics}',
+        '  hl7.fhir.us.mcode:',
+        '    id: mcode # keep this'
+      ].join('\n');
+      fs.writeFileSync(config.filePath, input);
+      config = readConfig(tempRoot);
+      keyInSpy.mockReturnValueOnce(true);
+      expect(await updateExternalDependencies(config, registryClientMock)).toBe(true);
+      expect(fs.readFileSync(config.filePath, 'utf8')).toBe(
+        input
+          .replace('# core', '3.1.0 # core')
+          .replace('{id:', '{version: 3.5.0, id:')
+          .replace('id: mcode', 'version: 2.1.1\n    id: mcode')
+      );
+      expect(readConfig(tempRoot).dependencies).toEqual(config.dependencies);
+    });
+
+    it('should leave all versions unchanged if a version is shared through an anchor', async () => {
+      const input =
+        fs.readFileSync(config.filePath, 'utf8').replace('2.0.0', '&shared 2.0.0') +
+        'other: *shared\n';
+      fs.writeFileSync(config.filePath, input);
+      keyInSpy.mockReturnValueOnce(true);
+      expect(await updateExternalDependencies(config, registryClientMock)).toBe(false);
+      expect(fs.readFileSync(config.filePath, 'utf8')).toBe(input);
+      expect(config.dependencies.find(dep => dep.id === 'mcode').version).toBe('2.0.1');
     });
 
     it('should display a list of the available version updates', async () => {
@@ -625,6 +679,7 @@ describe('Processing', () => {
         }
       ];
       const configOnDisk = readConfig(tempRoot);
+      expect(config.dependencies).toEqual(originalDependencies);
       expect(configOnDisk.dependencies).toEqual(originalDependencies);
     });
 
@@ -1372,7 +1427,7 @@ describe('Processing', () => {
     let tempRoot: string;
 
     beforeAll(() => {
-      tempRoot = temp.mkdirSync('sushi-test');
+      tempRoot = createTempDir();
       fs.mkdirSync(path.join(tempRoot, 'some-fsh'));
       fs.mkdirSync(path.join(tempRoot, 'some-fsh', 'nested'));
       fs.ensureFileSync(path.join(tempRoot, 'some-fsh', 'notfsh.txt'));
@@ -1381,10 +1436,6 @@ describe('Processing', () => {
       fs.mkdirSync(path.join(tempRoot, 'no-fsh', 'nested'));
       fs.ensureFileSync(path.join(tempRoot, 'no-fsh', 'notfsh.txt'));
       fs.ensureFileSync(path.join(tempRoot, 'no-fsh', 'nested', 'notfsh.txt'));
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should return true if FSH files exist in any subdirectory', () => {
@@ -1506,7 +1557,7 @@ describe('Processing', () => {
     let defs: FHIRDefinitions;
 
     beforeAll(async () => {
-      tempIGPubRoot = temp.mkdirSync('output-ig-dir');
+      tempIGPubRoot = createTempDir('output-ig-dir');
       const input = path.join(__dirname, 'fixtures', 'valid-yaml');
       const config = readConfig(input);
       outPackage = new Package(config);
@@ -1610,17 +1661,9 @@ describe('Processing', () => {
       );
     });
 
-    afterAll(() => {
-      temp.cleanupSync();
-    });
-
     describe('return value', () => {
-      afterEach(() => {
-        temp.cleanupSync();
-      });
-
       it('should return a list of filenames for skipped resources', () => {
-        const { skippedResources } = writeFHIRResources(tempIGPubRoot, outPackage, defs, false);
+        const { skippedResources } = writeFHIRResources(createTempDir(), outPackage, defs, false);
         expect(skippedResources).toHaveLength(2);
         expect(skippedResources).toContain('StructureDefinition-my-duplicate-profile.json');
         expect(skippedResources).toContain('Patient-my-duplicate-instance.json');
@@ -1630,10 +1673,6 @@ describe('Processing', () => {
     describe('IG Publisher mode', () => {
       beforeAll(() => {
         writeFHIRResources(tempIGPubRoot, outPackage, defs, false);
-      });
-
-      afterAll(() => {
-        temp.cleanupSync();
       });
 
       it('should write all resources to the "fsh-generated/resources" directory', () => {
@@ -1661,7 +1700,7 @@ describe('Processing', () => {
       });
 
       it('should not allow devious characters in the resource file names', () => {
-        const tempDeviousIGPubRoot = temp.mkdirSync('output-ig-dir');
+        const tempDeviousIGPubRoot = createTempDir('output-ig-dir');
         const deviousOutPackage = cloneDeep(outPackage);
         deviousOutPackage.profiles.forEach(d => (d.id = `/../../devious/${d.id}`));
         deviousOutPackage.extensions.forEach(d => (d.id = `/../../devious/${d.id}`));
@@ -1751,7 +1790,7 @@ describe('Processing', () => {
     let outPackage: Package;
 
     beforeAll(() => {
-      tempIGPubRoot = temp.mkdirSync('output-ig-dir');
+      tempIGPubRoot = createTempDir('output-ig-dir');
       const input = path.join(__dirname, 'fixtures', 'valid-yaml');
       fshRoot = path.join(input, 'good-ig', 'input', 'fsh');
       const config = readConfig(input);
@@ -1953,8 +1992,8 @@ describe('Processing', () => {
     let tempOut: string;
 
     beforeAll(() => {
-      tempIn = temp.mkdirSync('input-dir');
-      tempOut = temp.mkdirSync('output-dir');
+      tempIn = createTempDir('input-dir');
+      tempOut = createTempDir('output-dir');
       const firstDoc = new FSHDocument(path.join(tempIn, 'first.fsh'));
       firstDoc.aliases.set('LOINC', 'http://loinc.org');
       firstDoc.profiles.set('MyProfile', new Profile('MyProfile').withLocation([3, 0, 15, 7]));
@@ -1992,10 +2031,6 @@ describe('Processing', () => {
       );
       tank = new FSHTank([firstDoc, secondDoc, thirdDoc, ruleSetDoc], null);
       writePreprocessedFSH(tempOut, tempIn, tank);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should produce files in a structure that mirrors the input', () => {

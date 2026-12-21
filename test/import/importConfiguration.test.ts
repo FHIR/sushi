@@ -555,7 +555,7 @@ describe('importConfiguration', () => {
       'Invalid configuration YAML'
     );
     expect(loggerSpy.getLastMessage('error')).toMatch(
-      /Error parsing configuration: Map keys must be unique; "releaseLabel" is repeated\.\s*File: invalid-config\.yaml/
+      /Error parsing configuration: Map keys must be unique[\s\S]*releaseLabel[\s\S]*File: invalid-config\.yaml/
     );
   });
 

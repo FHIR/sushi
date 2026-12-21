@@ -17,7 +17,7 @@ export async function axiosGet(
   const axiosOptions = options ?? {};
   if (httpsProxy) {
     // https://github.com/axios/axios/issues/3459
-    axiosOptions.httpsAgent = new (HttpsProxyAgent as any)(httpsProxy);
+    axiosOptions.httpsAgent = new HttpsProxyAgent(httpsProxy);
     axiosOptions.proxy = false;
   }
   if (Object.keys(axiosOptions).length > 0) {

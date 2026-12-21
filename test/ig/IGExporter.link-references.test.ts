@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { Package } from '../../src/export';
 import { IGExporter } from '../../src/ig';
 import { loggerSpy } from '../testhelpers/loggerSpy';
@@ -9,8 +9,6 @@ import { CodeSystem } from '../../src/fhirtypes';
 import { getTestFHIRDefinitions, TestFHIRDefinitions } from '../../test/testhelpers';
 
 describe('IGExporter', () => {
-  temp.track();
-
   describe('#link-references', () => {
     let pkg: Package;
     let exporter: IGExporter;
@@ -18,7 +16,7 @@ describe('IGExporter', () => {
     let tempOut: string;
 
     beforeEach(async () => {
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       defs = await getTestFHIRDefinitions();
       const inputPath = path.resolve(
         __dirname,
@@ -28,10 +26,6 @@ describe('IGExporter', () => {
       );
       await defs.loadCustomResources(inputPath);
       loggerSpy.reset();
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should create links for each resource in the IG', () => {

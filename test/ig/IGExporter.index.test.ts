@@ -1,15 +1,12 @@
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { IGExporter } from '../../src/ig';
 import { Package } from '../../src/export';
 import { loggerSpy } from '../testhelpers/loggerSpy';
 import { minimalConfig } from '../utils/minimalConfig';
 
 describe('IGExporter', () => {
-  // Track temp files/folders for cleanup
-  temp.track();
-
   describe('#index', () => {
     let tempOut: string;
     let indexMarkdownPageContentPath: string;
@@ -19,7 +16,7 @@ describe('IGExporter', () => {
     let igPath: string;
 
     beforeEach(() => {
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       indexMarkdownPageContentPath = path.join(tempOut, 'input', 'pagecontent', 'index.md');
       indexXMLPageContentPath = path.join(tempOut, 'input', 'pagecontent', 'index.xml');
       indexMarkdownPagesPath = path.join(tempOut, 'input', 'pages', 'index.md');
@@ -31,10 +28,6 @@ describe('IGExporter', () => {
         'ImplementationGuide-fhir.us.minimal.json'
       );
       loggerSpy.reset();
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should not export index file when config.indexPageContent is not defined and none provided', () => {
@@ -111,7 +104,7 @@ describe('IGExporter', () => {
 
     it('should use user-provided input/pages/index.md when config.indexPageContent is not defined', () => {
       // Create temp ig fixture for input/pages/index.md set up
-      const igDir = temp.mkdirSync('custom-ig-pages-index');
+      const igDir = createTempDir('custom-ig-pages-index');
       fs.copySync(path.resolve(__dirname, 'fixtures', 'customized-ig'), igDir);
       fs.renameSync(path.join(igDir, 'input', 'pagecontent'), path.join(igDir, 'input', 'pages'));
 
@@ -140,7 +133,7 @@ describe('IGExporter', () => {
 
     it('should use user-provided input/pages/index.xml when config.indexPageContent is not defined', () => {
       // Create temp ig fixture for input/pages/index.xml set up
-      const igDir = temp.mkdirSync('custom-ig-pages-index');
+      const igDir = createTempDir('custom-ig-pages-index');
       fs.copySync(path.resolve(__dirname, 'fixtures', 'customized-ig-with-index-xml'), igDir);
       fs.renameSync(path.join(igDir, 'input', 'pagecontent'), path.join(igDir, 'input', 'pages'));
 

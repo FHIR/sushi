@@ -10,7 +10,7 @@ import {
   uniqWith,
   upperFirst
 } from 'lodash';
-import { minify } from 'html-minifier-terser';
+import { minifyXhtml } from '../utils/minifyXhtml';
 import { isUri } from 'valid-url';
 import { PathPart, StructureDefinition } from './StructureDefinition';
 import {
@@ -2468,13 +2468,7 @@ export class ElementDefinition {
       this.assignFHIRValue(`"${value}"`, value, exactly, type);
     } else if (type == 'xhtml' && this.checkXhtml(value)) {
       this.assignFHIRValue(`"${value}"`, value, exactly, type);
-      // If we got here, the assigned value is valid. Replace the XML with a minimized version.
-      // For minimizer options, see: https://www.npmjs.com/package/html-minifier#options-quick-reference
-      this[exactly ? 'fixedXhtml' : 'patternXhtml'] = minify(value, {
-        collapseWhitespace: true,
-        html5: false,
-        keepClosingSlash: true
-      });
+      this[exactly ? 'fixedXhtml' : 'patternXhtml'] = minifyXhtml(value);
     } else {
       throw new MismatchedTypeError('string', value, type);
     }
@@ -2489,7 +2483,8 @@ export class ElementDefinition {
           logger.warn(`xhtml div elements should start and end with <div> tags for ${this.id}`);
         }
       }
-      return sax.parser(true).write(value).error == null;
+      sax.parser(true).write(value).close();
+      return true;
     } catch {
       return false;
     }

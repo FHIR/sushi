@@ -54,9 +54,9 @@ import { YAMLConfigurationInstanceOptions } from '.';
 import { groupBy } from 'lodash';
 
 // Minimal properties needed for any FSH project
-const MINIMAL_CONFIG_PROPERTIES = ['canonical', 'fhirVersion'];
+const MINIMAL_CONFIG_PROPERTIES: (keyof YAMLConfiguration)[] = ['canonical', 'fhirVersion'];
 // Additional minimal properties needed for an IG-producing project (i.e. FSHOnly === false)
-const MINIMAL_IG_ONLY_PROPERTIES = ['id', 'name', 'status'];
+const MINIMAL_IG_ONLY_PROPERTIES: (keyof YAMLConfiguration)[] = ['id', 'name', 'status'];
 // Allowed properties for FSH Only projects (all other properties are irrelevant)
 const ALLOWED_FSH_ONLY_PROPERTIES = [
   ...MINIMAL_CONFIG_PROPERTIES,
@@ -98,10 +98,10 @@ export function importConfiguration(yaml: YAMLConfiguration | string, file: stri
   const minimalProperties = yaml.FSHOnly
     ? MINIMAL_CONFIG_PROPERTIES
     : [...MINIMAL_CONFIG_PROPERTIES, ...MINIMAL_IG_ONLY_PROPERTIES];
-  const missingProperties = minimalProperties.filter(
-    (p: keyof YAMLConfiguration) =>
-      yaml[p] == null || (Array.isArray(yaml[p]) && (yaml[p] as any[]).length === 0)
-  );
+  const missingProperties = minimalProperties.filter(key => {
+    const value = yaml[key];
+    return value == null || (Array.isArray(value) && value.length === 0);
+  });
   if (missingProperties.length > 0) {
     logger.error(
       `SUSHI minimally requires the following configuration properties to ${
@@ -527,12 +527,13 @@ function parseUsageContext(
       valueRange: parseRange(yaml.valueRange, 'useContext.valueRange', file),
       valueReference: parseReference(yaml.valueReference, 'useContext.valueReference', file)
     };
-    const valueFields = [
+    const valueKeys: (keyof YAMLConfigurationUsageContext)[] = [
       'valueCodeableConcept',
       'valueQuantity',
       'valueRange',
       'valueReference'
-    ].filter((v: keyof UsageContext) => yaml[v] != null);
+    ];
+    const valueFields = valueKeys.filter(key => yaml[key] != null);
     if (valueFields.length === 0) {
       // at least one is required, so force the 'required' error
       required(undefined, 'useContext.value[x]', file);
