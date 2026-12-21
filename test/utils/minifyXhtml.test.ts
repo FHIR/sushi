@@ -7,6 +7,14 @@ describe('minifyXhtml', () => {
     ['<div> <b> a </b> <i> b </i> </div>', '<div><b>a </b><i>b</i></div>'],
     ['<div>a  <img src="x" />  b</div>', '<div>a <img src="x"/> b</div>'],
     [
+      '<div><a\n    href="profile.html"\t  title="a  >  b">Profile</a></div>',
+      '<div><a href="profile.html" title="a  >  b">Profile</a></div>'
+    ],
+    [
+      "<div><img\r\n  src='x'   alt='a  b\n c'  /></div>",
+      "<div><img src='x' alt='a  b\n c'/></div>"
+    ],
+    [
       '<div>Patient reported <q>pain </q> today</div>',
       '<div>Patient reported <q>pain</q> today</div>'
     ],

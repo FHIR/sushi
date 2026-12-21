@@ -62,7 +62,7 @@ export function minifyXhtml(value: string): string {
       } else if (!empty) {
         preserveStack.push(name === 'pre' || preservesSpace(part, preserve));
       }
-      const tag = empty && !preserve ? part.slice(0, -2).trimEnd() + '/>' : part;
+      const tag = preserve ? part : minifyTag(part);
       if (blockElements.has(name)) {
         pendingSpace = -1;
         hasContent = false;
@@ -80,6 +80,13 @@ export function minifyXhtml(value: string): string {
     }
   }
   return output.join('');
+}
+
+function minifyTag(tag: string): string {
+  // Match quoted values whole so only whitespace outside them is collapsed.
+  return tag.replace(/"[^"]*"|'[^']*'|([ \t\r\n]+)(\/?>)?/g, (match, space, end) =>
+    space ? end || ' ' : match
+  );
 }
 
 function preservesSpace(tag: string, inherited: boolean): boolean {
