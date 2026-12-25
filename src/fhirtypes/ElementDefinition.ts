@@ -84,6 +84,11 @@ import { InstanceDefinition } from './InstanceDefinition';
 import { idRegex } from './primitiveTypes';
 import sax from 'sax';
 
+// FHIR integer, unsignedInt, and positiveInt are all limited to the signed 32-bit range
+// See: https://hl7.org/fhir/datatypes.html#integer
+const MIN_FHIR_INTEGER = -2147483648;
+const MAX_FHIR_INTEGER = 2147483647;
+
 // ED extensions that should not be inherited by derived profiles
 // See: https://github.com/hapifhir/org.hl7.fhir.core/blob/master/org.hl7.fhir.r5/src/main/java/org/hl7/fhir/r5/conformance/profile/ProfileUtilities.java
 const UNINHERITED_ED_EXTENSIONS = [
@@ -2401,11 +2406,15 @@ export class ElementDefinition {
   private assignNumber(value: number | bigint, exactly = false): void {
     const type = this.type[0].code;
     const valueAsNumber = Number(value);
+    const is32BitInteger =
+      Number.isInteger(valueAsNumber) &&
+      valueAsNumber >= MIN_FHIR_INTEGER &&
+      valueAsNumber <= MAX_FHIR_INTEGER;
     if (
       type === 'decimal' ||
-      (type === 'integer' && Number.isInteger(valueAsNumber)) ||
-      (type === 'unsignedInt' && Number.isInteger(valueAsNumber) && valueAsNumber >= 0) ||
-      (type === 'positiveInt' && Number.isInteger(valueAsNumber) && valueAsNumber > 0)
+      (type === 'integer' && is32BitInteger) ||
+      (type === 'unsignedInt' && is32BitInteger && valueAsNumber >= 0) ||
+      (type === 'positiveInt' && is32BitInteger && valueAsNumber > 0)
     ) {
       this.assignFHIRValue(value.toString(), valueAsNumber, exactly, type);
     } else if (type === 'integer64' && typeof value === 'bigint') {
