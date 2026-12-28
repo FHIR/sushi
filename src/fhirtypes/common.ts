@@ -83,6 +83,10 @@ export const LOGICAL_TARGET_EXTENSION =
   'http://hl7.org/fhir/tools/StructureDefinition/logical-target';
 export const IMPOSE_PROFILE_EXTENSION =
   'http://hl7.org/fhir/StructureDefinition/structuredefinition-imposeProfile';
+export const COMPLIES_WITH_PROFILE_EXTENSION =
+  'http://hl7.org/fhir/StructureDefinition/structuredefinition-compliesWithProfile';
+export const ADDITIONAL_RESOURCE_EXTENSION =
+  'http://hl7.org/fhir/tools/StructureDefinition/additional-resource';
 
 export function splitOnPathPeriods(path: string): string[] {
   return path.split(/\.(?![^\[]*\])/g); // match a period that isn't within square brackets
@@ -1528,6 +1532,20 @@ export function isModifierExtension(extension: any): boolean {
 }
 
 /**
+ * Determines if a StructureDefinition defines an additional resource, i.e. a resource type that
+ * is defined outside of the core specification.
+ * @param {any} structDef - the StructureDefinition JSON of the resource type
+ * @returns {boolean} true if the StructureDefinition is marked as an additional resource
+ */
+export function isAdditionalResource(structDef: any): boolean {
+  return (
+    structDef?.extension?.some(
+      (ext: any) => ext?.url === ADDITIONAL_RESOURCE_EXTENSION && ext.valueBoolean === true
+    ) ?? false
+  );
+}
+
+/**
  * Compares two canonical URLs for equality, ignoring a |version on either side. The values are
  * compared exactly as-presented first, so identical strings always match; only if that fails is the
  * version (everything after the first '|', consistent with FishingUtils) removed from each side
@@ -1671,6 +1689,22 @@ export function findImposeProfiles(sd: any): string[] | undefined {
     .map((ext: any) => ext.valueCanonical);
   if (imposeProfiles?.length) {
     return imposeProfiles;
+  }
+}
+
+/**
+ * Find the profiles declared via the compliesWithProfile extension.
+ * @param sd - the StructureDefinition to extract compliesWithProfiles from
+ * @returns - a list of compliesWith profile URLs or undefined if there are none
+ */
+export function findCompliesWithProfiles(sd: any): string[] | undefined {
+  const compliesWithProfiles = sd?.extension
+    ?.filter(
+      (ext: any) => ext?.url === COMPLIES_WITH_PROFILE_EXTENSION && ext.valueCanonical != null
+    )
+    .map((ext: any) => ext.valueCanonical);
+  if (compliesWithProfiles?.length) {
+    return compliesWithProfiles;
   }
 }
 

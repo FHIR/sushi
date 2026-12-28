@@ -610,6 +610,102 @@ describe('ElementDefinition', () => {
       expect(diff.type).toBeDefined();
       expect(diff.type).toEqual([matchingType]);
     });
+
+    it('should not include an unchanged type-must-support extension on a type in the diff', () => {
+      const typeMustSupport = {
+        url: 'http://hl7.org/fhir/StructureDefinition/elementdefinition-type-must-support',
+        valueBoolean: true
+      };
+      valueX.type[0].extension = [typeMustSupport];
+      valueX.captureOriginal();
+      const onlyRule = new OnlyRule('value[x]');
+      onlyRule.types = [{ type: 'Quantity' }];
+      valueX.constrainType(onlyRule, fisher);
+      const diff = valueX.calculateDiff();
+      expect(diff.type).toHaveLength(1);
+      expect(diff.type[0].code).toBe('Quantity');
+      expect(diff.type[0].extension).toBeUndefined();
+      expect(valueX.type[0].extension).toEqual([typeMustSupport]);
+    });
+
+    it('should include a type-must-support extension that was added to a type in the diff', () => {
+      const typeMustSupport = {
+        url: 'http://hl7.org/fhir/StructureDefinition/elementdefinition-type-must-support',
+        valueBoolean: true
+      };
+      const onlyRule = new OnlyRule('value[x]');
+      onlyRule.types = [{ type: 'Quantity' }];
+      valueX.constrainType(onlyRule, fisher);
+      valueX.type[0].extension = [typeMustSupport];
+      const diff = valueX.calculateDiff();
+      expect(diff.type[0].extension).toEqual([typeMustSupport]);
+    });
+
+    it('should include a type-must-support extension with a changed value in the diff', () => {
+      const typeMustSupport = {
+        url: 'http://hl7.org/fhir/StructureDefinition/elementdefinition-type-must-support',
+        valueBoolean: true
+      };
+      const notTypeMustSupport = { ...typeMustSupport, valueBoolean: false };
+      valueX.type[0].extension = [typeMustSupport];
+      valueX.captureOriginal();
+      const onlyRule = new OnlyRule('value[x]');
+      onlyRule.types = [{ type: 'Quantity' }];
+      valueX.constrainType(onlyRule, fisher);
+      valueX.type[0].extension = [notTypeMustSupport];
+      const diff = valueX.calculateDiff();
+      expect(diff.type[0].extension).toEqual([notTypeMustSupport]);
+    });
+
+    it('should not include an unchanged type-must-support extension on a slice of a choice element', () => {
+      const typeMustSupport = {
+        url: 'http://hl7.org/fhir/StructureDefinition/elementdefinition-type-must-support',
+        valueBoolean: true
+      };
+      valueX.type[0].extension = [typeMustSupport];
+      const onlyRule = new OnlyRule('value[x]');
+      onlyRule.types = [{ type: 'Quantity' }];
+      valueX.constrainType(onlyRule, fisher);
+      valueX.sliceIt('type', '$this');
+      const valueQuantity = valueX.addSlice('valueQuantity', valueX.type[0]);
+      const diff = valueQuantity.calculateDiff();
+      expect(diff.type).toHaveLength(1);
+      expect(diff.type[0].code).toBe('Quantity');
+      expect(diff.type[0].extension).toBeUndefined();
+    });
+
+    it('should not include an unchanged obligation extension on a type in the diff', () => {
+      const obligation = {
+        url: 'http://hl7.org/fhir/StructureDefinition/obligation',
+        extension: [{ url: 'code', valueCode: 'SHALL:populate-if-known' }]
+      };
+      valueX.type[0].extension = [obligation];
+      valueX.captureOriginal();
+      const onlyRule = new OnlyRule('value[x]');
+      onlyRule.types = [{ type: 'Quantity' }];
+      valueX.constrainType(onlyRule, fisher);
+      const diff = valueX.calculateDiff();
+      expect(diff.type[0].extension).toBeUndefined();
+    });
+
+    it('should only leave out the type extensions that exactly match the original', () => {
+      const populateObligation = {
+        url: 'http://hl7.org/fhir/StructureDefinition/obligation',
+        extension: [{ url: 'code', valueCode: 'SHALL:populate-if-known' }]
+      };
+      const displayObligation = {
+        url: 'http://hl7.org/fhir/StructureDefinition/obligation',
+        extension: [{ url: 'code', valueCode: 'SHALL:display' }]
+      };
+      valueX.type[0].extension = [populateObligation];
+      valueX.captureOriginal();
+      const onlyRule = new OnlyRule('value[x]');
+      onlyRule.types = [{ type: 'Quantity' }];
+      valueX.constrainType(onlyRule, fisher);
+      valueX.type[0].extension = [populateObligation, displayObligation];
+      const diff = valueX.calculateDiff();
+      expect(diff.type[0].extension).toEqual([displayObligation]);
+    });
   });
 
   describe('#parent', () => {
@@ -899,6 +995,51 @@ describe('ElementDefinition', () => {
       );
       expect(fooSliceExtensionTest.calculateDiff().type).toEqual(extensionSlice.type);
     });
+
+    it.each(['extension', 'modifierExtension'])(
+      'should identify a copied inherited %s only when constrained, until its baseline is recaptured',
+      element => {
+        const extension = observation.findElement(`Observation.component.${element}`);
+        extension.sliceIt('value', 'url');
+        const extensionType = new ElementDefinitionType('Extension');
+        extensionType.profile = ['http://example.org/fhir/StructureDefinition/ExampleExtension'];
+        extension.addSlice('Test', extensionType);
+        const component = observation.findElement('Observation.component');
+        component.sliceIt('value', 'code');
+        observation.captureOriginalElements();
+
+        const componentSlice = component.addSlice('FooSlice');
+        const copiedExtension = componentSlice
+          .unfold(fisher)
+          .find(e => e.id === `Observation.component:FooSlice.${element}:Test`);
+        expect(copiedExtension.hasDiff()).toBeFalsy();
+        expect(
+          observation
+            .toJSON()
+            .differential.element.some((e: { id: string }) => e.id === copiedExtension.id)
+        ).toBe(false);
+
+        copiedExtension.constrainCardinality(1, '*');
+        expect(copiedExtension.hasDiff()).toBeTruthy();
+        expect(copiedExtension.calculateDiff().toJSON()).toEqual({
+          id: `Observation.component:FooSlice.${element}:Test`,
+          path: `Observation.component.${element}`,
+          sliceName: 'Test',
+          min: 1,
+          type: [extensionType.toJSON()]
+        });
+
+        copiedExtension.captureOriginal();
+        expect(copiedExtension.hasDiff()).toBeFalsy();
+        copiedExtension.constrainCardinality(2, '*');
+        expect(copiedExtension.calculateDiff().toJSON()).toEqual({
+          id: `Observation.component:FooSlice.${element}:Test`,
+          path: `Observation.component.${element}`,
+          sliceName: 'Test',
+          min: 2
+        });
+      }
+    );
 
     it('should unfold an element with a profile that includes a version', () => {
       const referenceRange = observation.elements.find(
