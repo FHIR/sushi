@@ -215,8 +215,13 @@ describe('StructureDefinitionExporter R4', () => {
       exporter.exportStructDef(profile);
       const exported = pkg.profiles[0];
       expect(exported.id).toBe('Still Wont Work!');
-      expect(loggerSpy.getLastMessage()).toMatch(/does not represent a valid FHIR id/s);
-      expect(loggerSpy.getLastMessage()).toMatch(/File: Wrong\.fsh.*Line: 3\D*/s);
+      expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(
+        /does not represent a valid FHIR id/s
+      );
+      expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/File: Wrong\.fsh.*Line: 3\D*/s);
+      expect(loggerSpy.getLastMessage('error')).toMatch(
+        /Value does not match element type: id.*File: Wrong\.fsh.*Line: 3\D*/s
+      );
     });
 
     it('should log a message when the structure definition overrides an valid id with an invalid Caret Rule', () => {
@@ -231,8 +236,13 @@ describe('StructureDefinitionExporter R4', () => {
       exporter.exportStructDef(profile);
       const exported = pkg.profiles[0];
       expect(exported.id).toBe('This Is Not Right!');
-      expect(loggerSpy.getLastMessage()).toMatch(/does not represent a valid FHIR id/s);
-      expect(loggerSpy.getLastMessage()).toMatch(/File: Wrong\.fsh.*Line: 3\D*/s);
+      expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(
+        /does not represent a valid FHIR id/s
+      );
+      expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/File: Wrong\.fsh.*Line: 3\D*/s);
+      expect(loggerSpy.getLastMessage('error')).toMatch(
+        /Value does not match element type: id.*File: Wrong\.fsh.*Line: 3\D*/s
+      );
     });
 
     it('should log a message when the structure definition has an invalid name', () => {

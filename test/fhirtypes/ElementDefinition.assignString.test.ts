@@ -874,6 +874,13 @@ describe('ElementDefinition', () => {
       expect(id.fixedString).toBeUndefined();
     });
 
+    it('should throw MismatchedTypeError when assigning an invalid id to the id of a resource', () => {
+      const id = patient.elements.find(e => e.id === 'Patient.id');
+      expect(() => {
+        id.assignValue('invalid id', true);
+      }).toThrow('Cannot assign string value: invalid id. Value does not match element type: id');
+    });
+
     it('should assign a string to the id of an element as a string', () => {
       const contactId = patient.elements.find(e => e.id === 'Patient.contact.id');
       contactId.assignValue('foo bar', true);

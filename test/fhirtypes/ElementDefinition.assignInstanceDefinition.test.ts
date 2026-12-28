@@ -174,9 +174,7 @@ describe('ElementDefinition', () => {
       const resource = bundle.findElementByPath('entry.resource', fisher);
       expect(() => {
         resource.assignValue(patientInstance, false, fisher);
-      }).toThrow(
-        'Cannot assign other to this element; a different string is already assigned: "abc".'
-      );
+      }).toThrow('Cannot assign other to this element; a different id is already assigned: "abc".');
     });
   });
 });
