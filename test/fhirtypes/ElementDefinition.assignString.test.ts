@@ -996,6 +996,23 @@ describe('ElementDefinition', () => {
       );
     });
 
+    it.each([
+      ['A  <b>bold</b>  <i>word</i>  here', 'A <b>bold</b> <i>word</i> here'],
+      ['a <br /> b <hr /> <img src="x" />', 'a<br/>b<hr/><img src="x"/>'],
+      [
+        ' <ul> <li>  A </li> </ul> <table> <tr> <td> B </td> </tr> </table> ',
+        '<ul><li>A</li></ul><table><tr><td>B</td></tr></table>'
+      ],
+      ['<pre>  a\n b </pre>', '<pre>  a\n b </pre>'],
+      ['<span title="a  > b">a   b</span>', '<span title="a  > b">a b</span>'],
+      ['a &amp;  &#160; b', 'a &amp; &#160; b'],
+      ['<!-- hi  there --><![CDATA[a  b]]>', '<!-- hi  there --><![CDATA[a  b]]>']
+    ])('should preserve significant XHTML content in %s', (input, expected) => {
+      const narrativeDiv = patient.findElementByPath('text.div', fisher);
+      narrativeDiv.assignValue(`<div>${input}</div>`);
+      expect(narrativeDiv.patternXhtml).toBe(`<div>${expected}</div>`);
+    });
+
     it('should assign a string to an xhtml and collapse whitespace', () => {
       const narrativeDiv = patient.findElementByPath('text.div', fisher);
       narrativeDiv.assignValue(
@@ -1087,19 +1104,17 @@ describe('ElementDefinition', () => {
       );
     });
 
-    it('should throw MismatchedTypeError when assigning to a value that is not valid xhtml', () => {
-      const narrativeDiv = patient.findElementByPath('text.div', fisher);
-      expect(() => {
-        narrativeDiv.assignValue('This is no good');
-      }).toThrow(
-        'Cannot assign string value: This is no good. Value does not match element type: xhtml'
-      );
-      expect(() => {
-        narrativeDiv.assignValue('This is no good', true);
-      }).toThrow(
-        'Cannot assign string value: This is no good. Value does not match element type: xhtml'
-      );
-    });
+    it.each(['This is no good', '<div><div>Result</div>'])(
+      'should throw MismatchedTypeError when assigning invalid xhtml: %s',
+      value => {
+        const narrativeDiv = patient.findElementByPath('text.div', fisher);
+        const message = `Cannot assign string value: ${value}. Value does not match element type: xhtml`;
+        expect(() => narrativeDiv.assignValue(value)).toThrow(message);
+        expect(() => narrativeDiv.assignValue(value, true)).toThrow(message);
+        expect(narrativeDiv.patternXhtml).toBeUndefined();
+        expect(narrativeDiv.fixedXhtml).toBeUndefined();
+      }
+    );
 
     it('should throw NoSingleTypeError when element has multiple types', () => {
       const valueX = observation.elements.find(e => e.id === 'Observation.value[x]');

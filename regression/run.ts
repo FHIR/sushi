@@ -1,6 +1,5 @@
 import path from 'path';
 import util from 'util';
-import temp from 'temp';
 import os from 'os';
 import { execFile } from 'child_process';
 import fs from 'fs-extra';
@@ -22,9 +21,6 @@ import {
 } from '../src/utils';
 import { DiskBasedPackageCache } from 'fhir-package-loader';
 
-// Track temporary files so they are deleted when the process exits
-temp.track();
-
 export class Config {
   version1: string;
   version2: string;
@@ -42,7 +38,10 @@ export class Config {
 
   constructor() {
     this.repoOptions = {};
-    this.tempFolder = temp.mkdirSync('sushi-regression');
+    this.tempFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'sushi-regression-'));
+    process.once('exit', () => {
+      fs.rmSync(this.tempFolder, { recursive: true, force: true, maxRetries: 3 });
+    });
   }
 
   getVersion(versionNum: 1 | 2): string {

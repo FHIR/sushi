@@ -22,7 +22,7 @@ For more information about the evolving FSH syntax see the [FHIR Shorthand Refer
 
 ## Installation for SUSHI Users
 
-SUSHI requires [Node.js](https://nodejs.org/) to be installed on the user's system. Users should install Node.js 22, but SUSHI currently _supports_ Node.js 18 and 20 as well. Although Node.js versions > 22 and < 18 may work, they are not officially supported.
+SUSHI requires [Node.js](https://nodejs.org/) 22.x starting at 22.22.2, 24.x starting at 24.15.0, or 26.0.0 and above.
 
 Once Node.js is installed, run the following command to install or update SUSHI:
 
@@ -87,7 +87,7 @@ These sessions provide a technical overview of the codebase and summarize key co
 
 ## Installation for Developers
 
-SUSHI is a [TypeScript](https://www.typescriptlang.org/) project. At a minimum, SUSHI requires [Node.js](https://nodejs.org/) to build, test, and run the CLI. Developers should install Node.js 22.
+SUSHI is a [TypeScript](https://www.typescriptlang.org/) project. For development, use the latest Node.js 22 release, as CI does for linting.
 
 Once Node.js is installed, run the following command from this project's root folder:
 
@@ -104,9 +104,11 @@ The following NPM tasks are useful in development:
 | **build**                | compiles `src/**/*.ts` files to `dist/**/*.js` files using the TypeScript compiler (tsc)        |
 | **build:watch**          | similar to _build_ but automatically builds when changes are detected in src files              |
 | **build:grammar**        | builds the ANTLR grammar from 'antlr/src/main/antlr' to 'src/import/generated'                  |
+| **prepare:antlr-types**  | regenerates the local copy of the ANTLR runtime declarations                                    |
+| **typecheck:tests**      | type-checks the test suite without emitting files                                               |
 | **test**                 | runs all unit tests using Jest                                                                  |
 | **test:watch**           | similar to _test_, but automatically runs affected tests when changes are detected in src files |
-| **lint**                 | checks all src files to ensure they follow project code styles and rules                        |
+| **lint**                 | compiles SUSHI, type-checks the tests, and runs ESLint                                         |
 | **lint:fix**             | fixes lint errors when automatic fixes are available for them                                   |
 | **prettier**             | checks all src files to ensure they follow project formatting conventions                       |
 | **prettier:fix**         | fixes prettier errors by rewriting files using project formatting conventions                   |
@@ -120,6 +122,33 @@ To run any of these tasks, use `npm run`. For example:
 ```sh
 $ npm run check
 ```
+
+### ANTLR runtime declarations
+
+SUSHI uses TypeScript’s `NodeNext` module mode to resolve package exports and emit CommonJS. The
+`antlr4` 4.13.2 package marks its `.d.ts` files as ES modules, but those files use extensionless
+relative imports. TypeScript cannot resolve those imports under Node’s ESM rules.
+
+[ANTLR issue #4218](https://github.com/antlr/antlr4/issues/4218) reports the original
+`NodeNext` resolution problem. [Issue #4882](https://github.com/antlr/antlr4/issues/4882)
+describes the missing exports SUSHI encountered. ANTLR merged
+[PR #4826](https://github.com/antlr/antlr4/pull/4826) to add explicit `.js` and `index.js`
+paths to the declarations. Version 4.13.2 does not include that fix.
+
+`npm install` runs the build through the `prepare` hook. Both `npm run build` and
+`npm run build:watch` first run `dev/prepareAntlrTypes.mjs`, which copies the installed runtime
+declarations to the ignored `build/antlr-types/` directory and marks that copy as CommonJS.
+The `antlr4` path in `tsconfig.json` points TypeScript at the copy. The emitted JavaScript still
+loads the installed `antlr4` package. The script leaves `node_modules` and the generated FSH
+parser untouched.
+
+If you skipped install scripts or deleted the build directory, run `npm run prepare:antlr-types`
+before using the editor or invoking TypeScript directly. Jest uses isolated transpilation with
+this module mode, so `npm run lint` also runs `npm run typecheck:tests` to check types across files.
+
+When upgrading to an ANTLR release that includes PR #4826, remove the `antlr4` path mapping
+and run `npm run build` and `npm run check`. Once both pass with the upstream declarations,
+remove the copy script, its npm task and the two prebuild hooks.
 
 ## Regression
 

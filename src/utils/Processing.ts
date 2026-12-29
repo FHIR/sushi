@@ -5,7 +5,6 @@ import readlineSync from 'readline-sync';
 import YAML from 'yaml';
 import semver from 'semver';
 import { execSync } from 'child_process';
-import { YAMLMap, Collection } from 'yaml/types';
 import {
   isPlainObject,
   padEnd,
@@ -270,6 +269,67 @@ export function updateConfig(config: Configuration, program: OptionValues): void
   }
 }
 
+function updateDependencyVersions(text: string, versions: Map<string, string>): string | null {
+  const doc = YAML.parseDocument(text);
+  const dependencies = doc.get('dependencies');
+  if (doc.errors.length || !YAML.isMap(dependencies) || dependencies.anchor) {
+    return null;
+  }
+
+  // Serializing the entire document can move comments and reformat unrelated settings.
+  // Edit from the end so the original YAML source offsets stay valid for earlier entries.
+  const pending = new Map(versions);
+  for (const { key, value } of dependencies.items.toReversed()) {
+    const packageId = String(key).toLowerCase();
+    if (!pending.has(packageId)) {
+      continue;
+    }
+    const version = pending.get(packageId);
+    pending.delete(packageId);
+
+    // Editing an anchor could also change unrelated settings that reference it.
+    if (YAML.isMap(value) && value.anchor) {
+      return null;
+    }
+    if (YAML.isMap(value) && !value.has('version')) {
+      const field = `version: ${YAML.stringify(version).trimEnd()}`;
+      const start = value.range[0];
+      if (value.flow) {
+        const separator = value.items.length ? ', ' : '';
+        text = text.slice(0, start + 1) + field + separator + text.slice(start + 1);
+      } else {
+        const indent = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
+        const newline = text.includes('\r\n') ? '\r\n' : '\n';
+        text = text.slice(0, start) + field + newline + indent + text.slice(start);
+      }
+      continue;
+    }
+
+    const node = YAML.isMap(value) ? value.get('version', true) : value;
+    // Block scalar ranges include the header, comments and trailing newlines.
+    if (
+      !YAML.isScalar(node) ||
+      node.anchor ||
+      node.type === 'BLOCK_LITERAL' ||
+      node.type === 'BLOCK_FOLDED'
+    ) {
+      return null;
+    }
+    const [start, end] = node.range;
+    let replacement = YAML.stringify(version, {
+      defaultStringType: node.type,
+      lineWidth: 0
+    }).trimEnd();
+    if (start === end) {
+      // An empty scalar may touch the colon or the following comment.
+      if (text[start - 1] === ':') replacement = ' ' + replacement;
+      if (text[end] === '#') replacement += ' ';
+    }
+    text = text.slice(0, start) + replacement + text.slice(end);
+  }
+  return pending.size || YAML.parseDocument(text).errors.length ? null : text;
+}
+
 export async function updateExternalDependencies(
   config: Configuration,
   registryClient: RegistryClient
@@ -293,8 +353,7 @@ export async function updateExternalDependencies(
       try {
         const latestVersion = await registryClient.resolveVersion(dep.packageId, 'latest');
         if (dep.version !== latestVersion) {
-          dep.version = latestVersion;
-          changedVersions.set(dep.packageId, dep.version);
+          changedVersions.set(dep.packageId, latestVersion);
         }
       } catch {
         logger.warn(`Could not determine latest version for package ${dep.packageId}`);
@@ -311,7 +370,6 @@ export async function updateExternalDependencies(
           ([packageId, version]) => `- ${packageId}: ${version}`
         ),
         'SUSHI can apply these updates to your sushi-config.yaml file.',
-        'This may affect the formatting of your file.',
         'Do you want to apply these updates?',
         '- [Y]es, apply updates to sushi-config.yaml',
         '- [N]o, quit without applying updates',
@@ -320,24 +378,20 @@ export async function updateExternalDependencies(
     );
     if (continuationChoice === true) {
       const configText = fs.readFileSync(config.filePath, 'utf8');
-      const configTree = YAML.parseDocument(configText);
-      if (configTree.errors.length === 0) {
-        const dependencyMap = configTree.get('dependencies');
-        if (dependencyMap instanceof YAMLMap) {
-          dependencyMap.items.forEach(depPair => {
-            const configDep = config.dependencies.find(cd => cd.packageId === depPair.key.value);
-            if (configDep) {
-              if (depPair.value instanceof Collection) {
-                depPair.value.set('version', configDep.version);
-              } else {
-                depPair.value.value = configDep.version;
-              }
-            }
-          });
-          fs.writeFileSync(config.filePath, configTree.toString(), 'utf8');
-          logger.info('Updated dependency versions in configuration to latest available versions.');
+      const updatedText = updateDependencyVersions(configText, changedVersions);
+      if (updatedText == null) {
+        logger.error(
+          'Could not safely update dependency versions. The configuration file was left unchanged.'
+        );
+        return false;
+      }
+      fs.writeFileSync(config.filePath, updatedText, 'utf8');
+      for (const dep of config.dependencies) {
+        if (changedVersions.has(dep.packageId)) {
+          dep.version = changedVersions.get(dep.packageId);
         }
       }
+      logger.info('Updated dependency versions in configuration to latest available versions.');
     } else {
       logger.info('Dependencies not updated.');
       return false;
@@ -829,13 +883,7 @@ export async function init(
       userValue = readlineSync.question(`${startCase(field)} (Default: ${configDoc.get(field)}): `);
     }
     if (userValue) {
-      if (field === 'status') {
-        const node = YAML.createNode(userValue);
-        node.comment = ' draft | active | retired | unknown';
-        configDoc.set(field, node);
-      } else {
-        configDoc.set(field, userValue);
-      }
+      configDoc.set(field, userValue);
     }
   });
 
@@ -846,20 +894,20 @@ export async function init(
       userValue = options.config[`publisher-${field}`];
       console.log(`Publisher ${upperFirst(field)}: ${options.config[`publisher-${field}`]}`);
     } else if (options.default) {
-      console.log(`Publisher ${upperFirst(field)}: ${configDoc.get('publisher').get(field)}`);
+      console.log(`Publisher ${upperFirst(field)}: ${configDoc.getIn(['publisher', field])}`);
     } else {
       userValue = readlineSync.question(
-        `Publisher ${upperFirst(field)} (Default: ${configDoc.get('publisher').get(field)}): `
+        `Publisher ${upperFirst(field)} (Default: ${configDoc.getIn(['publisher', field])}): `
       );
     }
     if (userValue) {
-      configDoc.get('publisher').set(field, userValue);
+      configDoc.setIn(['publisher', field], userValue);
     }
   });
 
   // Ensure copyrightYear is accurate
   configDoc.set('copyrightYear', `${new Date().getFullYear()}+`);
-  const projectName = configDoc.get('name');
+  const projectName = String(configDoc.get('name'));
 
   // Write init directory out, including user made sushi-config.yaml and files in utils/init-project
   const outputDir = path.resolve('.', projectName);
@@ -880,7 +928,7 @@ export async function init(
   // Add ig.ini, updating to reflect the user given id
   const iniContent = fs
     .readFileSync(path.join(initProjectDir, 'ig.ini'), 'utf-8')
-    .replace('fhir.example', configDoc.get('id'));
+    .replace('fhir.example', String(configDoc.get('id')));
   fs.writeFileSync(path.join(outputDir, 'ig.ini'), iniContent);
   // Add the config
   fs.writeFileSync(path.join(outputDir, 'sushi-config.yaml'), configDoc.toString());

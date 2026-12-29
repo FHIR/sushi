@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { IGExporter } from '../../src/ig';
 import { Package } from '../../src/export';
 import { loggerSpy } from '../testhelpers/loggerSpy';
@@ -9,21 +9,14 @@ import { Configuration } from '../../src/fshtypes';
 import { cloneDeep } from 'lodash';
 
 describe('IGExporter', () => {
-  // Track temp files/folders for cleanup
-  temp.track();
-
   describe('#package-list', () => {
     let tempOut: string;
     let config: Configuration;
 
     beforeEach(() => {
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfig);
       loggerSpy.reset();
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should log an error that "history" is not supported when config.history is defined', () => {
