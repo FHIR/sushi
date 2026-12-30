@@ -226,6 +226,48 @@ describe('ElementDefinition', () => {
       }).toThrow('Cannot assign number value: 12.3. Value does not match element type: integer');
     });
 
+    it('should assign the largest 32-bit value to integer', () => {
+      const riskEstimateValueNumeratorCount = riskEvidenceSynthesis.elements.find(
+        e => e.id === 'RiskEvidenceSynthesis.riskEstimate.numeratorCount'
+      );
+      riskEstimateValueNumeratorCount.assignValue(BigInt(2147483647));
+      expect(riskEstimateValueNumeratorCount.patternInteger).toBe(2147483647);
+    });
+
+    it('should assign the smallest 32-bit value to integer', () => {
+      const riskEstimateValueNumeratorCount = riskEvidenceSynthesis.elements.find(
+        e => e.id === 'RiskEvidenceSynthesis.riskEstimate.numeratorCount'
+      );
+      riskEstimateValueNumeratorCount.assignValue(BigInt(-2147483648));
+      expect(riskEstimateValueNumeratorCount.patternInteger).toBe(-2147483648);
+    });
+
+    it('should throw MismatchedTypeError when assigning a value outside the 32-bit range to integer', () => {
+      const riskEstimateValueNumeratorCount = riskEvidenceSynthesis.elements.find(
+        e => e.id === 'RiskEvidenceSynthesis.riskEstimate.numeratorCount'
+      );
+      expect(() => {
+        riskEstimateValueNumeratorCount.assignValue(BigInt(2147483648));
+      }).toThrow(
+        'Cannot assign number value: 2147483648. Value does not match element type: integer'
+      );
+      expect(() => {
+        riskEstimateValueNumeratorCount.assignValue(BigInt(2147483648), true);
+      }).toThrow(
+        'Cannot assign number value: 2147483648. Value does not match element type: integer'
+      );
+      expect(() => {
+        riskEstimateValueNumeratorCount.assignValue(BigInt(-2147483649));
+      }).toThrow(
+        'Cannot assign number value: -2147483649. Value does not match element type: integer'
+      );
+      expect(() => {
+        riskEstimateValueNumeratorCount.assignValue(BigInt(-2147483649), true);
+      }).toThrow(
+        'Cannot assign number value: -2147483649. Value does not match element type: integer'
+      );
+    });
+
     // assigning an unsignedInt
     it('should assign zero to an unsigned integer', () => {
       const reliableCache = capabilityStatement.elements.find(
@@ -267,6 +309,30 @@ describe('ElementDefinition', () => {
       expect(() => {
         reliableCache.assignValue(BigInt(-24), true);
       }).toThrow('Cannot assign number value: -24. Value does not match element type: unsignedInt');
+    });
+
+    it('should assign the largest 32-bit value to unsignedInt', () => {
+      const reliableCache = capabilityStatement.elements.find(
+        e => e.id === 'CapabilityStatement.messaging.reliableCache'
+      );
+      reliableCache.assignValue(BigInt(2147483647));
+      expect(reliableCache.patternUnsignedInt).toBe(2147483647);
+    });
+
+    it('should throw MismatchedTypeError when assigning a value outside the 32-bit range to unsignedInt', () => {
+      const reliableCache = capabilityStatement.elements.find(
+        e => e.id === 'CapabilityStatement.messaging.reliableCache'
+      );
+      expect(() => {
+        reliableCache.assignValue(BigInt(2147483648));
+      }).toThrow(
+        'Cannot assign number value: 2147483648. Value does not match element type: unsignedInt'
+      );
+      expect(() => {
+        reliableCache.assignValue(BigInt(2147483648), true);
+      }).toThrow(
+        'Cannot assign number value: 2147483648. Value does not match element type: unsignedInt'
+      );
     });
 
     it('should throw ValueAlreadyAssignedError when assigning an already assigned unsignedInt by pattern[x]', () => {
@@ -379,6 +445,30 @@ describe('ElementDefinition', () => {
       expect(() => {
         minutesDuration.assignValue(BigInt(-12), true);
       }).toThrow('Cannot assign number value: -12. Value does not match element type: positiveInt');
+    });
+
+    it('should assign the largest 32-bit value to positiveInt', () => {
+      const minutesDuration = appointment.elements.find(
+        e => e.id === 'Appointment.minutesDuration'
+      );
+      minutesDuration.assignValue(BigInt(2147483647));
+      expect(minutesDuration.patternPositiveInt).toBe(2147483647);
+    });
+
+    it('should throw MismatchedTypeError when assigning a value outside the 32-bit range to positiveInt', () => {
+      const minutesDuration = appointment.elements.find(
+        e => e.id === 'Appointment.minutesDuration'
+      );
+      expect(() => {
+        minutesDuration.assignValue(BigInt(2147483648));
+      }).toThrow(
+        'Cannot assign number value: 2147483648. Value does not match element type: positiveInt'
+      );
+      expect(() => {
+        minutesDuration.assignValue(BigInt(2147483648), true);
+      }).toThrow(
+        'Cannot assign number value: 2147483648. Value does not match element type: positiveInt'
+      );
     });
 
     it('should throw ValueAlreadyAssignedError when assigning an already assigned positiveInt by pattern[x]', () => {
