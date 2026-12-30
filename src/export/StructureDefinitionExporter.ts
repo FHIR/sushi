@@ -111,6 +111,8 @@ export class StructureDefinitionExporter implements Fishable {
     StructureDefinition,
     { rule: BindingRule; isInline: boolean; url?: string }[]
   >();
+  // card rules SUSHI adds itself, which an author didn't write
+  private inferredCardRules = new WeakSet<CardRule>();
   private typeCharacteristicCodes: string[];
   private commaSeparatedCharacteristics: string;
 
@@ -794,6 +796,12 @@ export class StructureDefinitionExporter implements Fishable {
         try {
           if (rule instanceof CardRule) {
             element.constrainCardinality(rule.min, rule.max);
+            if (!this.inferredCardRules.has(rule)) {
+              element.markExplicitlySet(
+                ...(rule.min != null ? ['min'] : []),
+                ...(rule.max ? ['max'] : [])
+              );
+            }
           } else if (rule instanceof AssignmentRule) {
             if (rule.isInstance) {
               const instanceExporter = new InstanceExporter(this.tank, this.pkg, this.fisher);
@@ -860,6 +868,9 @@ export class StructureDefinitionExporter implements Fishable {
                 throw originalErr;
               }
             }
+            element.markExplicitlySet(
+              ...Object.keys(element).filter(key => /^(fixed|pattern)[A-Z]/.test(key))
+            );
           } else if (rule instanceof FlagRule) {
             element.applyFlags(
               rule.mustSupport,
@@ -869,9 +880,16 @@ export class StructureDefinitionExporter implements Fishable {
               rule.normative,
               rule.draft
             );
+            element.markExplicitlySet(
+              ...(rule.mustSupport ? ['mustSupport'] : []),
+              ...(rule.summary ? ['isSummary'] : []),
+              ...(rule.modifier ? ['isModifier'] : []),
+              ...(rule.trialUse || rule.normative || rule.draft ? ['extension'] : [])
+            );
           } else if (rule instanceof OnlyRule) {
             const target = structDef.getReferenceOrCanonicalName(rule.path, element);
             element.constrainType(rule, this, target);
+            element.markExplicitlySet('type');
           } else if (rule instanceof BindingRule) {
             const vsMetadata = this.fishForMetadata(rule.valueSet, Type.ValueSet);
             if (vsMetadata?.instanceUsage === 'Inline') {
@@ -895,6 +913,7 @@ export class StructureDefinitionExporter implements Fishable {
                 rule.sourceInfo,
                 this.fisher
               );
+              element.markExplicitlySet('binding');
               const versionlessURI = vsURI.replace(/\|.*/, '');
               if (this.knownBindingRules.has(structDef)) {
                 this.knownBindingRules
@@ -950,6 +969,8 @@ export class StructureDefinitionExporter implements Fishable {
             const replacedRule = replaceReferences(rule, this.tank, this);
             if (replacedRule.path !== '') {
               element.setInstancePropertyByPath(replacedRule.caretPath, replacedRule.value, this);
+              const caretProp = splitOnPathPeriods(replacedRule.caretPath)[0].replace(/\[.*$/, '');
+              element.markExplicitlySet(caretProp, `_${caretProp}`);
             } else {
               // the relevant inline resource paths for the current rule are rules with:
               // - the same path
@@ -1036,6 +1057,7 @@ export class StructureDefinitionExporter implements Fishable {
             } else {
               // First apply the standard metadata from the keywords
               const cstIdx = element.applyConstraint(invariant, structDef.url);
+              element.markExplicitlySet(`constraint:${invariant.name}`);
               if (!idRegex.test(invariant.name)) {
                 throw new InvalidFHIRIdError(invariant.name);
               }
@@ -1224,6 +1246,7 @@ export class StructureDefinitionExporter implements Fishable {
               rule.sourceInfo,
               this.fisher
             );
+            element.markExplicitlySet('binding');
           } catch (e) {
             logger.error(e.message, rule.sourceInfo);
             if (e.stack) {
@@ -1422,6 +1445,7 @@ export class StructureDefinitionExporter implements Fishable {
         const inferredCardRule = new CardRule(rule);
         inferredCardRule.min = 0;
         inferredCardRule.max = '0';
+        this.inferredCardRules.add(inferredCardRule);
         fshDefinition.rules.push(inferredCardRule);
       }
     }

@@ -710,6 +710,7 @@ Parent: Patient
         path: 'Patient.link.extension',
         sliceName: 'laterKind',
         min: 1,
+        max: '1',
         type: [
           {
             code: 'Extension',
@@ -739,7 +740,8 @@ Parent: Patient
           id: `Patient.link:${slice}.extension:kind`,
           path: 'Patient.link.extension',
           sliceName: 'kind',
-          min: 1
+          min: 1,
+          max: '1'
         });
       }
     );
@@ -773,6 +775,208 @@ Parent: PhoneDirectory
         'PhoneDirectory.entry:office',
         'PhoneDirectory.entry:office.number'
       ]);
+    });
+  });
+
+  describe('#Rules on slices', () => {
+    function exportProfiles(fsh: string) {
+      const imported = importSingleText(fsh);
+      imported.invariants.forEach((invariant, name) => doc.invariants.set(name, invariant));
+      imported.profiles.forEach((profile, name) => doc.profiles.set(name, profile));
+      return exporter.export().profiles;
+    }
+
+    function getDiffElement(profiles: StructureDefinition[], name: string, id: string) {
+      return profiles
+        .find(p => p.name === name)
+        .toJSON()
+        .differential.element.find((e: { id: string }) => e.id === id);
+    }
+
+    it('should include a rule on an element in a new slice even when it matches the sliced element', () => {
+      const profiles = exportProfiles(`
+Profile: TestBundle
+Parent: Bundle
+* entry.fullUrl 1.. MS
+* entry ^slicing.discriminator.type = #type
+* entry ^slicing.discriminator.path = "resource"
+* entry ^slicing.rules = #open
+* entry contains patient 1..1
+* entry[patient].resource only Patient
+* entry[patient].fullUrl 1.. MS
+`);
+      expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      expect(getDiffElement(profiles, 'TestBundle', 'Bundle.entry:patient.fullUrl')).toEqual({
+        id: 'Bundle.entry:patient.fullUrl',
+        path: 'Bundle.entry.fullUrl',
+        min: 1,
+        mustSupport: true
+      });
+    });
+
+    it.each([
+      {
+        label: 'a binding',
+        rule: 'code from http://example.org/ValueSet/codes (extensible)',
+        element: 'code',
+        expected: {
+          binding: { strength: 'extensible', valueSet: 'http://example.org/ValueSet/codes' }
+        }
+      },
+      {
+        label: 'a type constraint',
+        rule: 'value[x] only Quantity',
+        element: 'value[x]',
+        expected: { type: [{ code: 'Quantity' }] }
+      },
+      {
+        label: 'an assignment',
+        rule: 'dataAbsentReason = http://terminology.hl7.org/CodeSystem/data-absent-reason#unknown',
+        element: 'dataAbsentReason',
+        expected: {
+          patternCodeableConcept: {
+            coding: [
+              {
+                code: 'unknown',
+                system: 'http://terminology.hl7.org/CodeSystem/data-absent-reason'
+              }
+            ]
+          }
+        }
+      },
+      {
+        label: 'a caret value',
+        rule: 'code ^short = "Component code"',
+        element: 'code',
+        expected: { short: 'Component code' }
+      }
+    ])(
+      'should include $label on an element in a new slice even when it matches the sliced element',
+      ({ rule, element, expected }) => {
+        const profiles = exportProfiles(`
+Profile: TestObservation
+Parent: Observation
+* component.${rule}
+* component ^slicing.discriminator.type = #pattern
+* component ^slicing.discriminator.path = "code"
+* component ^slicing.rules = #open
+* component contains systolic 0..1
+* component[systolic].${rule}
+`);
+        expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+        expect(
+          getDiffElement(profiles, 'TestObservation', `Observation.component:systolic.${element}`)
+        ).toMatchObject(expected);
+      }
+    );
+
+    it('should include rules on a new slice itself even when they match the sliced element', () => {
+      const profiles = exportProfiles(`
+Invariant: comp-1
+Description: "A test invariant"
+Severity: #warning
+Expression: "code.exists()"
+
+Profile: TestObservation
+Parent: Observation
+* component MS
+* component ^short = "A component"
+* component obeys comp-1
+* component ^slicing.discriminator.type = #pattern
+* component ^slicing.discriminator.path = "code"
+* component ^slicing.rules = #open
+* component contains systolic 0..1
+* component[systolic] MS
+* component[systolic] ^short = "A component"
+* component[systolic] obeys comp-1
+`);
+      expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      const slice = getDiffElement(profiles, 'TestObservation', 'Observation.component:systolic');
+      expect(slice).toMatchObject({ mustSupport: true, short: 'A component' });
+      expect(slice.constraint).toEqual([expect.objectContaining({ key: 'comp-1' })]);
+    });
+
+    it('should include a rule on an inherited slice even when the parent has the same value', () => {
+      const profiles = exportProfiles(`
+Profile: ParentBundle
+Parent: Bundle
+* entry ^slicing.discriminator.type = #type
+* entry ^slicing.discriminator.path = "resource"
+* entry ^slicing.rules = #open
+* entry contains patient 1..1
+* entry[patient].fullUrl 1.. MS
+
+Profile: ChildBundle
+Parent: ParentBundle
+* entry[patient].fullUrl 1.. MS
+`);
+      expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      expect(getDiffElement(profiles, 'ChildBundle', 'Bundle.entry:patient.fullUrl')).toEqual({
+        id: 'Bundle.entry:patient.fullUrl',
+        path: 'Bundle.entry.fullUrl',
+        min: 1,
+        mustSupport: true
+      });
+    });
+
+    it('should not include an element in a new slice that no rule sets', () => {
+      const profiles = exportProfiles(`
+Profile: TestBundle
+Parent: Bundle
+* entry.fullUrl 1.. MS
+* entry ^slicing.discriminator.type = #type
+* entry ^slicing.discriminator.path = "resource"
+* entry ^slicing.rules = #open
+* entry contains patient 1..1
+* entry[patient].resource only Patient
+`);
+      expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      expect(
+        getDiffElement(profiles, 'TestBundle', 'Bundle.entry:patient.fullUrl')
+      ).toBeUndefined();
+    });
+
+    it('should not treat a cardinality rule that SUSHI infers on an extension slice as explicit', () => {
+      const imported = importSingleText(`
+Extension: OuterExtension
+* extension contains inner 0..1
+* extension[inner].value[x] only string
+`);
+      imported.extensions.forEach((extension, name) => doc.extensions.set(name, extension));
+      const extensions = exporter.export().extensions;
+      expect(loggerSpy.getAllMessages('error')).toHaveLength(0);
+      // SUSHI infers extension[inner].extension 0..0, and only the max changes
+      expect(
+        extensions
+          .find(e => e.name === 'OuterExtension')
+          .toJSON()
+          .differential.element.find(
+            (e: { id: string }) => e.id === 'Extension.extension:inner.extension'
+          )
+      ).toEqual({
+        id: 'Extension.extension:inner.extension',
+        path: 'Extension.extension.extension',
+        max: '0'
+      });
+    });
+
+    it('should still check a rule on a slice against the constraints on the sliced element', () => {
+      const profiles = exportProfiles(`
+Profile: TestBundle
+Parent: Bundle
+* entry.fullUrl 1..1
+* entry ^slicing.discriminator.type = #type
+* entry ^slicing.discriminator.path = "resource"
+* entry ^slicing.rules = #open
+* entry contains patient 0..1
+* entry[patient].fullUrl 0..1
+`);
+      expect(loggerSpy.getLastMessage('error')).toMatch(
+        'Cannot constrain cardinality to 0..1, as it does not fit within the original 1..1 cardinality.'
+      );
+      expect(
+        getDiffElement(profiles, 'TestBundle', 'Bundle.entry:patient.fullUrl')
+      ).toBeUndefined();
     });
   });
 });

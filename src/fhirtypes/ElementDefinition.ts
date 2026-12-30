@@ -350,6 +350,7 @@ export class ElementDefinition {
   private _original: ElementDefinition;
   private _edStructureDefinition: StructureDefinition;
   private _replacementProps: string[][];
+  private _explicitProps: Set<string>;
 
   /**
    * Constructs a new ElementDefinition with the given ID.
@@ -604,10 +605,39 @@ export class ElementDefinition {
         // @ts-ignore
         return prop && !isEqual(this[prop], original[prop]);
       }) ||
+      this.hasExplicitlySetProps() ||
       // When a slice or a sliced element has children that changed, we must treat the slice or sliced element
       // as if it differs from the original. The IG Publisher requires slices or sliced elements with changed
       // children to be in the differential, or the snapshot is incorrectly generated
       ((this.sliceName || this.getSlices().length > 0) && this.children().some(c => c.hasDiff()))
+    );
+  }
+
+  /**
+   * Records properties that a FSH rule set on a slice or on an element inside a slice, so they are
+   * written to the differential even when they match the sliced element. The IG Publisher builds
+   * new slices from the parent, so constraints the profile put on the sliced element don't reach them.
+   * See: https://github.com/FHIR/sushi/issues/1666
+   * @param {string[]} props - the properties the rule set (a constraint is given as constraint:<key>)
+   */
+  markExplicitlySet(...props: string[]): void {
+    if (!this.sliceName && !this.getAllParents().some(el => el.sliceName)) {
+      return;
+    }
+    if (this._explicitProps == null) {
+      this._explicitProps = new Set();
+    }
+    props
+      .filter(prop => !ADDITIVE_PROPS.includes(prop))
+      .forEach(prop => this._explicitProps.add(prop));
+  }
+
+  private hasExplicitlySetProps(): boolean {
+    return [...(this._explicitProps ?? [])].some(prop =>
+      prop.startsWith('constraint:')
+        ? this.constraint?.some(c => `constraint:${c.key}` === prop)
+        : // @ts-ignore
+          this[prop] != null
     );
   }
 
@@ -654,7 +684,23 @@ export class ElementDefinition {
         // A copied extension slice must identify its profile when it or its children
         // are constrained. Unchanged copies are still omitted by hasDiff().
         diff.type = cloneDeep(this.type);
+      } else if (
+        prop &&
+        !ADDITIVE_PROPS.includes(prop) &&
+        this._explicitProps?.has(prop) &&
+        // @ts-ignore
+        this[prop] != null
+      ) {
+        // a rule set this on a slice, so keep it even though it matches the sliced element
+        // @ts-ignore
+        diff[prop] = cloneDeep(this[prop]);
       }
+    }
+    // likewise, keep constraints that a rule added to a slice
+    const explicitConstraints =
+      this.constraint?.filter(c => this._explicitProps?.has(`constraint:${c.key}`)) ?? [];
+    if (explicitConstraints.length > 0) {
+      diff.constraint = uniqWith([...(diff.constraint ?? []), ...explicitConstraints], isEqual);
     }
     // Leave out type extensions that exactly match the original's, since the IG Publisher
     // copies them from the parent's type. See: https://github.com/FHIR/sushi/issues/1575
@@ -2921,6 +2967,7 @@ export class ElementDefinition {
       // extension, we always capture it
       const shouldCaptureOriginal = recaptureSliceExtensions || !e.isExtensionSlice();
       const eClone = e.clone(shouldCaptureOriginal);
+      eClone._explicitProps = undefined;
       eClone.id = eClone.id.replace(targetElement.id, this.id);
       eClone.structDef = this.structDef;
       eClone.removeUninheritedExtensions();
@@ -3147,6 +3194,7 @@ export class ElementDefinition {
     }
 
     const slice = this.clone(true);
+    slice._explicitProps = undefined;
     delete slice.slicing;
     slice.id = this.sliceName ? `${this.id}/${name}` : `${this.id}:${name}`;
 
