@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [18, 20, 24]
+        node-version: [24, 26]
 
     steps:
     - uses: actions/checkout@v6

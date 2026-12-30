@@ -1,16 +1,9 @@
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { loggerSpy } from '../testhelpers/loggerSpy';
 import { ensureConfiguration } from '../../src/import';
 
 describe('ensureConfigurationFile', () => {
-  // Track temp files/folders for cleanup
-  temp.track();
-
-  afterAll(() => {
-    temp.cleanupSync();
-  });
-
   beforeEach(() => {
     loggerSpy.reset();
   });
@@ -50,7 +43,7 @@ describe('ensureConfigurationFile', () => {
   });
 
   it('should return undefined on an empty folder (no config file)', () => {
-    const tank = temp.mkdirSync('sushi-test');
+    const tank = createTempDir();
     const configPath = ensureConfiguration(tank);
     expect(configPath).toBeUndefined();
     expect(loggerSpy.getAllLogs('error')).toHaveLength(0);

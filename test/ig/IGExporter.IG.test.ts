@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { IGExporter } from '../../src/ig';
 import {
   StructureDefinition,
@@ -26,8 +26,6 @@ import { minimalConfigWithMenu } from '../utils/minimalConfigWithMenu';
 import { DiskBasedVirtualPackage, InMemoryVirtualPackage } from 'fhir-package-loader';
 
 describe('IGExporter', () => {
-  temp.track();
-
   describe('#simple-ig', () => {
     let pkg: Package;
     let exporter: IGExporter;
@@ -102,7 +100,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = {
         filePath: path.join(fixtures, 'sushi-config.yml'),
         id: 'sushi-test',
@@ -194,10 +192,6 @@ describe('IGExporter', () => {
       pkg.instances.push(...pkgInstances);
       pkg.codeSystems.push(...pkgCodeSystems);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should generate an implementation guide for simple-ig', () => {
@@ -1157,7 +1151,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = {
         filePath: path.join(fixtures, 'sushi-config.yml'),
         id: 'sushi-test',
@@ -1211,10 +1205,6 @@ describe('IGExporter', () => {
       pkg.logicals.push(...pkgLogicals);
       pkg.resources.push(...pkgResources);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should generate an implementation guide for simple-ig with package containing logical model and custom resource and also ignore custom resource and its instance(s)', () => {
@@ -1504,7 +1494,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = {
         filePath: path.join(fixtures, 'sushi-config.yml'),
         id: 'sushi-test',
@@ -1553,10 +1543,6 @@ describe('IGExporter', () => {
       pkg.profiles.push(...pkgProfiles);
       pkg.instances.push(...pkgInstances);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should set exampleCanonical when meta.profile on an example Instance is a correctly versioned URL', () => {
@@ -1642,7 +1628,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfig);
       pkg = new Package(config);
       // Add a patient to the package that will be overwritten
@@ -1653,10 +1639,6 @@ describe('IGExporter', () => {
       patient.description = 'This should go away';
       pkg.profiles.push(patient);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should set exampleCanonical when meta.profile on an example Instance is a correctly versioned URL', () => {
@@ -1740,14 +1722,10 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfig);
       pkg = new Package(config);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should provide a default path-history for an HL7 IG', () => {
@@ -2015,7 +1993,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfigWithMenu);
       config.resources = [
         {
@@ -2053,10 +2031,6 @@ describe('IGExporter', () => {
       pkg.instances.push(testScriptInstance);
 
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should not copy over resource files', () => {
@@ -3028,7 +3002,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfigWithMenu);
       config.parameters = [];
       config.parameters.push({
@@ -3037,10 +3011,6 @@ describe('IGExporter', () => {
       });
       const pkg = new Package(config);
       exporter = new IGExporter(pkg, defs, path.resolve(fixtures));
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should add only non-nested resource references to the ImplementationGuide resource', () => {
@@ -3181,7 +3151,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfigWithMenu);
       config.resources = [
         {
@@ -3239,10 +3209,6 @@ describe('IGExporter', () => {
       ];
       pkg = new Package(config);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should add logical model and example resource references (manually listed in config) to the ImplementationGuide resource', () => {
@@ -3340,7 +3306,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfigWithMenu);
       config.resources = [
         {
@@ -3368,10 +3334,6 @@ describe('IGExporter', () => {
       ];
       pkg = new Package(config);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should allow binary resources that do not have resourceType or id but are specified correctly in config', () => {
@@ -3428,7 +3390,7 @@ describe('IGExporter', () => {
     beforeEach(() => {
       loggerSpy.reset();
       const fixtures = path.join(__dirname, 'fixtures', 'simple-ig');
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       const config: Configuration = {
         filePath: path.join(fixtures, 'sushi-config.yml'),
         id: 'sushi-test',
@@ -3485,10 +3447,6 @@ describe('IGExporter', () => {
       );
       instanceDef._instanceMeta.usage = 'Example';
       pkg.instances.push(instanceDef);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     const doResourceTest = (
@@ -3922,14 +3880,10 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = cloneDeep(minimalConfig);
       pkg = new Package(config);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should use all available page content when pages are not configured', () => {
@@ -4017,14 +3971,10 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       config = minimalConfig;
       pkg = new Package(config);
       exporter = new IGExporter(pkg, defs, fixtures);
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should log a warning for invalid page types', () => {
@@ -4058,7 +4008,7 @@ describe('IGExporter', () => {
     let pkg: Package;
 
     beforeAll(async () => {
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       fixtures = path.join(__dirname, 'fixtures', 'sorted-pages-ig');
       defs = await getTestFHIRDefinitions(true, testDefsPath('r4-definitions'));
       pkg = new Package(minimalConfig);
@@ -4068,20 +4018,12 @@ describe('IGExporter', () => {
       loggerSpy.reset();
     });
 
-    afterAll(() => {
-      temp.cleanupSync();
-    });
-
     describe('IG Publisher mode', () => {
       beforeAll(() => {
         const exporter = new IGExporter(pkg, defs, fixtures);
         // No need to regenerate the IG on every test -- generate it once and inspect what you
         // need to in the tests
         exporter.export(tempOut);
-      });
-
-      afterAll(() => {
-        temp.cleanupSync();
       });
 
       it('should configure user-provided pages in numeric then alphabetic order', () => {
@@ -4158,7 +4100,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       const fixtures = path.join(__dirname, 'fixtures', 'name-collision-ig');
       const defs = await getTestFHIRDefinitions(true, testDefsPath('r4-definitions'));
       const pkg = new Package(minimalConfig);
@@ -4166,10 +4108,6 @@ describe('IGExporter', () => {
       // No need to regenerate the IG on every test -- generate it once and inspect what you
       // need to in the tests
       exporter.export(tempOut);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should not remove numeric prefixes from page names when doing so would cause name collisions', () => {
@@ -4220,7 +4158,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       const fixtures = path.join(__dirname, 'fixtures', 'simple-ig');
       const defs = await getTestFHIRDefinitions(true, testDefsPath('r4-definitions'));
       const deviousConfig = cloneDeep(minimalConfig);
@@ -4228,10 +4166,6 @@ describe('IGExporter', () => {
       const pkg = new Package(deviousConfig);
       const exporter = new IGExporter(pkg, defs, fixtures);
       exporter.export(tempOut);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should not allow devious characters in the IG file name  ', () => {
@@ -4252,7 +4186,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       const fixtures = path.join(__dirname, 'fixtures', 'simple-ig');
       // r5-definitions contains the guide-parameter-code CodeSystem, which was originally included in 5.0.0-ballot
       const defs = await getTestFHIRDefinitions(false, testDefsPath('r5-definitions'));
@@ -4389,10 +4323,6 @@ describe('IGExporter', () => {
       // No need to regenerate the IG on every test -- generate it once and inspect what you
       // need to in the tests
       exporter.export(tempOut);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should replace a definition.resource.exampleBoolean set to true with isExample', () => {
@@ -4646,7 +4576,7 @@ describe('IGExporter', () => {
       const defs = await getTestFHIRDefinitions();
       const pkg = new Package(configWithVersionAlgorithm);
       const exporter = new IGExporter(pkg, defs, fixtures);
-      const tempOut = temp.mkdirSync('sushi-test-version-alg');
+      const tempOut = createTempDir('sushi-test-version-alg');
       exporter.export(tempOut);
       const igPath = path.join(
         tempOut,
@@ -4673,7 +4603,7 @@ describe('IGExporter', () => {
       const defs = await getTestFHIRDefinitions();
       const pkg = new Package(configWithVersionAlgorithm);
       const exporter = new IGExporter(pkg, defs, fixtures);
-      const tempOut = temp.mkdirSync('sushi-test-version-alg');
+      const tempOut = createTempDir('sushi-test-version-alg');
       exporter.export(tempOut);
       const igPath = path.join(
         tempOut,
@@ -4716,7 +4646,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       const fixtures = path.join(__dirname, 'fixtures', 'simple-ig');
       // r5-definitions contains the guide-parameter-code CodeSystem, which was originally included in 5.0.0-ballot
       const defs = await getTestFHIRDefinitions(false, testDefsPath('r5-definitions'));
@@ -4815,10 +4745,6 @@ describe('IGExporter', () => {
       // No need to regenerate the IG on every test -- generate it once and inspect what you
       // need to in the tests
       exporter.export(tempOut);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     describe('definition.resource.profile', () => {
@@ -4939,7 +4865,7 @@ describe('IGExporter', () => {
 
       beforeAll(async () => {
         loggerSpy.reset();
-        tempOutPages = temp.mkdirSync('sushi-test-pages');
+        tempOutPages = createTempDir('sushi-test-pages');
         fixtures = path.join(__dirname, 'fixtures', 'simple-ig');
         // r5-definitions contains the guide-parameter-code CodeSystem, which was originally included in 5.0.0-ballot
         defs = await getTestFHIRDefinitions(false, testDefsPath('r5-definitions'));
@@ -5396,7 +5322,7 @@ describe('IGExporter', () => {
       const defs = await getTestFHIRDefinitions();
       const pkg = new Package(configWithVersionAlgorithm);
       const exporter = new IGExporter(pkg, defs, fixtures);
-      const tempOut = temp.mkdirSync('sushi-test-version-alg');
+      const tempOut = createTempDir('sushi-test-version-alg');
       exporter.export(tempOut);
       const igPath = path.join(
         tempOut,
@@ -5427,7 +5353,7 @@ describe('IGExporter', () => {
       const defs = await getTestFHIRDefinitions();
       const pkg = new Package(configWithVersionAlgorithm);
       const exporter = new IGExporter(pkg, defs, fixtures);
-      const tempOut = temp.mkdirSync('sushi-test-version-alg');
+      const tempOut = createTempDir('sushi-test-version-alg');
       exporter.export(tempOut);
       const igPath = path.join(
         tempOut,
@@ -5477,7 +5403,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      const tempOut = temp.mkdirSync('sushi-test');
+      const tempOut = createTempDir();
       const fixtures = path.join(__dirname, 'fixtures', 'simple-ig');
       // r4-definitions contains ImplementationGuide-hl7.fhir.us.core.json used for resolution
       const defs = await getTestFHIRDefinitions(false, testDefsPath('r4-definitions'));
@@ -5514,10 +5440,6 @@ describe('IGExporter', () => {
       ig = fs.readJSONSync(igPath);
     });
 
-    afterAll(() => {
-      temp.cleanupSync();
-    });
-
     it('should use the resolved version of a package from IG JSON when a dependency version is "latest"', () => {
       const dependencies: ImplementationGuideDependsOn[] = ig.dependsOn;
       expect(loggerSpy.getAllLogs('error')).toHaveLength(0);
@@ -5549,7 +5471,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      const tempOut = temp.mkdirSync('sushi-test');
+      const tempOut = createTempDir();
       const fixtures = path.join(__dirname, 'fixtures', 'simple-ig');
       // r4-definitions contains ImplementationGuide-hl7.fhir.us.core.json used for resolution
       const defs = await getTestFHIRDefinitions(false, testDefsPath('r4-definitions'));
@@ -5591,10 +5513,6 @@ describe('IGExporter', () => {
       );
       expect(fs.existsSync(igPath)).toBeTruthy();
       ig = fs.readJSONSync(igPath);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should pass along the aliased package as-is, but detect correct IG URL and generate id w/ alias', () => {
