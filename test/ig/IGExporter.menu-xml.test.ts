@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import { EOL } from 'os';
 import { IGExporter } from '../../src/ig';
 import { Package } from '../../src/export';
@@ -15,19 +15,12 @@ import {
 } from './fixtures/menuXMLContent';
 
 describe('IGExporter', () => {
-  // Track temp files/folders for cleanup
-  temp.track();
-
   describe('#menu-xml', () => {
     let tempOut: string;
 
     beforeEach(() => {
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       loggerSpy.reset();
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
     });
 
     it('should log a warning when config.menu is undefined and none provided', () => {

@@ -1,4 +1,4 @@
-import temp from 'temp';
+import { createTempDir } from '../testhelpers/createTempDir';
 import path from 'path';
 import fs from 'fs-extra';
 import { Package } from '../../src/export';
@@ -12,7 +12,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       const configPath = path.join(__dirname, '..', 'import', 'fixtures', 'minimal-config.yaml');
       const configYaml = fs.readFileSync(configPath, 'utf8');
       const config = importConfiguration(configYaml, configPath);
@@ -20,10 +20,6 @@ describe('IGExporter', () => {
       const defs = await getTestFHIRDefinitions(true, testDefsPath('r4-definitions'));
       const exporter = new IGExporter(pkg, defs, __dirname);
       exporter.export(tempOut);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should export default files when no configuration values affect those files', () => {
@@ -67,7 +63,7 @@ describe('IGExporter', () => {
 
     beforeAll(async () => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
+      tempOut = createTempDir();
       const configPath = path.join(__dirname, '..', 'import', 'fixtures', 'example-config.yaml');
       const configYaml = fs.readFileSync(configPath, 'utf8');
       const config = importConfiguration(configYaml, configPath);
@@ -75,10 +71,6 @@ describe('IGExporter', () => {
       const defs = await getTestFHIRDefinitions(true, testDefsPath('r4-definitions'));
       const exporter = new IGExporter(pkg, defs, __dirname);
       exporter.export(tempOut);
-    });
-
-    afterAll(() => {
-      temp.cleanupSync();
     });
 
     it('should add elements to the implementation guide definition based upon configuration', () => {
@@ -153,11 +145,7 @@ describe('IGExporter', () => {
 
     beforeEach(() => {
       loggerSpy.reset();
-      tempOut = temp.mkdirSync('sushi-test');
-    });
-
-    afterEach(() => {
-      temp.cleanupSync();
+      tempOut = createTempDir();
     });
 
     function exportIGWithName(name: string) {

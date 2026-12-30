@@ -38,7 +38,7 @@ dist/                     Compiled output (do not edit)
 |---|---|
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm test` | Run full Jest test suite |
-| `npm run lint` | Run ESLint + `tsc` |
+| `npm run lint` | Compile SUSHI, type-check tests, and run ESLint |
 | `npm run lint:fix` | Auto-fix ESLint issues |
 | `npm run prettier` | Check formatting |
 | `npm run prettier:fix` | Auto-fix formatting |
@@ -63,10 +63,14 @@ Everything after `--` is passed through to Jest, so `-t`, `--testPathPattern`, a
 
 ## Toolchain pins
 
-- **Node 22** — pinned in `.nvmrc` (`22`) and `.tool-versions` (`nodejs 22.21.1`). That is the development version; several dependencies are deliberately held back so SUSHI still runs on **Node 18** (see "Dependency constraints").
-- **TypeScript**, configured in `tsconfig.json`: `target` ES2018, `module` **commonjs**, `lib` ES2020 + DOM, `outDir` `dist`, `declaration` and `sourceMap` on, `esModuleInterop` on, `resolveJsonModule` on. Only `src/**/*` is included.
-- **Strictness is partial and deliberate**: `noImplicitAny` is on; `strict` and `strictNullChecks` are **off**. Do not turn them on as a drive-by change. `test/tsconfig.json` extends the root config and adds `strictNullChecks: false`, `noEmit: true`, `types: ["jest", "node"]`.
+- **Node 22** — pinned in `.nvmrc` (`22`) and `.tool-versions` (`nodejs 22.24.0`). The supported runtime range is declared in `package.json` `engines` (see "Dependency constraints").
+- **TypeScript**, configured in `tsconfig.json`: `target` ES2023, `module` **NodeNext** (emitting CommonJS), `lib` ES2023 + DOM, `rootDir` `src`, `outDir` `dist`, `declaration` and `sourceMap` on, `esModuleInterop` on, `resolveJsonModule` on, `useDefineForClassFields` off. Only `src/**/*` is included. `test/tsconfig.json` extends the root config and adds `isolatedModules: true` and `noEmit: true`.
 - Warnings are **not** errors, but `npm run lint` runs `tsc` first, so any type error fails lint.
+
+TypeScript uses `NodeNext` mode with CommonJS output. The build and watch hooks generate
+`build/antlr-types/` for type resolution. If install scripts were skipped, run
+`npm run prepare:antlr-types` before type-checking. See [ANTLR runtime declarations](README.md#antlr-runtime-declarations)
+for the upstream issues and removal steps.
 
 ## Run
 
@@ -141,20 +145,15 @@ beforeEach(() => {
 
 ## Dependency constraints
 
-Several packages are intentionally held back from major upgrades (see `DEPENDENCY-NOTES.md`):
+Check dependency engine requirements against the supported Node.js range (`^22.22.2 || ^24.15.0 || >=26.0.0`). CI runs lint on the latest Node.js 22 release.
 
-- `chalk`, `https-proxy-agent`, `junk`, `title-case` — held at major versions that use CommonJS (not ESM), because SUSHI uses `"module": "commonjs"`.
-- `html-minifier-terser` — held at v5; v6 made APIs async which would require pervasive refactoring.
-- `commander`, `del-cli`, `ini` — held back to maintain Node 18 support.
-
-Do **not** bump these without reading `DEPENDENCY-NOTES.md` and understanding the constraint.
+Read `DEPENDENCY-NOTES.md` before upgrading packages with deferred major updates.
 
 ## Code style
 
-- TypeScript with `noImplicitAny`; strict null checks are **not** enabled.
+- TypeScript strict mode is enabled with three exceptions. `strictNullChecks`, `strictPropertyInitialization`, and `useUnknownInCatchVariables` remain disabled.
 - ESLint + Prettier enforce formatting. Run `npm run lint:fix && npm run prettier:fix` after changes.
 - Prefer self-explanatory code; add comments only for non-obvious constraints or workarounds.
-- Do not use ESM-only packages (the build target is CommonJS).
 - Formatting is defined by `.prettierrc`: single quotes, no trailing commas, `printWidth` 100, `tabWidth` 2, `arrowParens: "avoid"`, `endOfLine: "auto"`. It is enforced by `npm run prettier`, not by the build.
 - Match the surrounding file. Consistency with neighbouring code beats any general preference.
 
@@ -162,8 +161,8 @@ Do **not** bump these without reading `DEPENDENCY-NOTES.md` and understanding th
 
 These are decisions, not preferences. Violating one is a review Blocker.
 
-- **CommonJS only.** `tsconfig.json` sets `"module": "commonjs"`, so an ESM-only dependency breaks the build and the published package. This is why the packages in "Dependency constraints" are pinned; read `DEPENDENCY-NOTES.md` before touching any of them.
-- **Node 18 must keep working at runtime**, even though development is on Node 22. Do not adopt APIs or dependencies that require a newer runtime floor.
+- **Keep the CommonJS build.** Verify that ESM dependencies load synchronously on Node 22.22.2 and that Jest can transform them. Read `DEPENDENCY-NOTES.md` before upgrading packages with deferred major updates.
+- **Respect the supported Node.js range** (`^22.22.2 || ^24.15.0 || >=26.0.0`). Do not adopt APIs or dependencies that require a newer runtime floor.
 - **Generated parser code is not hand-edited.** `src/import/generated/` comes from the ANTLR grammar in `antlr/src/main/antlr4/FSH.g4` via `npm run build:grammar` (requires Java/Gradle). Change the grammar, regenerate — never patch the output. It is excluded from coverage for the same reason.
 - **`dist/` is build output.** Never edit it; it is regenerated by `npm run build` and deleted by `del-cli` at the start of every build.
 - **Fishing is the lookup mechanism.** Resolve artifacts through the `Fishable` interface / `MasterFisher` rather than reaching into `FSHTank` or `FHIRDefinitions` directly.
@@ -192,6 +191,6 @@ These are decisions, not preferences. Violating one is a review Blocker.
 - Do not add new linting, building, or testing tooling without being asked.
 - **Do not hand-edit generated or build output**: `src/import/generated/` (regenerate via `npm run build:grammar`) and `dist/` (regenerate via `npm run build`).
 - **Do not bump a pinned dependency** listed under "Dependency constraints" without reading `DEPENDENCY-NOTES.md` and stating why the constraint no longer applies.
-- Do not enable `strict` or `strictNullChecks` as a side effect of another change; that is a project-wide decision with a large blast radius.
+- Do not enable `strictNullChecks`, `strictPropertyInitialization`, or `useUnknownInCatchVariables` as a side effect of another change; that is a project-wide decision with a large blast radius.
 - Regression tests (`npm run regression`) hit real-world IG repositories over the network and are slow. Run them only when asked or when the change plausibly affects IG output.
 

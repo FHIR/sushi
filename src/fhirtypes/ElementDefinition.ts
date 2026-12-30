@@ -6,10 +6,11 @@ import {
   isEmpty,
   isEqual,
   isMatch,
+  remove,
   uniqWith,
   upperFirst
 } from 'lodash';
-import { minify } from 'html-minifier-terser';
+import { minifyXhtml } from '../utils/minifyXhtml';
 import { isUri } from 'valid-url';
 import { PathPart, StructureDefinition } from './StructureDefinition';
 import {
@@ -133,6 +134,15 @@ const UNINHERITED_ED_EXTENSIONS = [
 
 const PROFILE_ELEMENT_EXTENSION =
   'http://hl7.org/fhir/StructureDefinition/elementdefinition-profile-element';
+
+// Type extensions the IG Publisher copies from the parent's type (see checkTypeDerivation)
+// See: https://github.com/hapifhir/org.hl7.fhir.core/blob/master/org.hl7.fhir.services/src/main/java/org/hl7/fhir/services/conformance/profile/ProfileUtilities.java
+const TYPE_EXTENSIONS_COPIED_FROM_PARENT = [
+  'http://hl7.org/fhir/StructureDefinition/elementdefinition-type-must-support',
+  'http://hl7.org/fhir/StructureDefinition/elementdefinition-pattern',
+  'http://hl7.org/fhir/StructureDefinition/obligation',
+  'http://hl7.org/fhir/tools/StructureDefinition/obligation'
+];
 
 export class ElementDefinitionType {
   private _actualCode: string;
@@ -580,6 +590,10 @@ export class ElementDefinition {
     const original = this._original ? this._original : new ElementDefinition();
     return (
       PROPS_AND_UNDERPROPS.some(prop => {
+        // Moving an extension slice into another slice is not itself a new constraint.
+        if (prop === 'id' && this.isCopiedExtensionSlice()) {
+          return false;
+        }
         if (prop.endsWith('[x]')) {
           const re = new RegExp(`^${prop.slice(0, -3)}[A-Z].*$`);
           prop = Object.keys(this).find(p => re.test(p));
@@ -632,13 +646,59 @@ export class ElementDefinition {
         // the IG publisher always requires that the type attribute is present on a slice of a choice element,
         // even if this slice's type is equal to the choice element's type.
         diff[prop] = cloneDeep(this[prop]);
+      } else if (
+        prop === 'type' &&
+        this.isCopiedExtensionSlice() &&
+        this.type?.some(type => type.profile?.length > 0)
+      ) {
+        // A copied extension slice must identify its profile when it or its children
+        // are constrained. Unchanged copies are still omitted by hasDiff().
+        diff.type = cloneDeep(this.type);
       }
     }
+    // Leave out type extensions that exactly match the original's, since the IG Publisher
+    // copies them from the parent's type. See: https://github.com/FHIR/sushi/issues/1575
+    diff.type?.forEach(diffType => {
+      const originalType = original.type?.find(t => t.code === diffType.code);
+      remove(
+        diffType.extension ?? [],
+        ext =>
+          TYPE_EXTENSIONS_COPIED_FROM_PARENT.includes(ext.url) &&
+          originalType?.extension?.some(originalExt => isEqual(originalExt, ext))
+      );
+      if (diffType.extension?.length === 0) {
+        delete diffType.extension;
+      }
+    });
     // If the original has a sliceName, the diff needs to have a sliceName, so use the original.
     if (original.sliceName && diff.sliceName == null) {
       diff.sliceName = original.sliceName;
     }
     return diff;
+  }
+
+  /**
+   * Determines if this element is a slice of an extension or modifierExtension element. The type is
+   * checked rather than the element name, since logical models and resources may define elements
+   * named extension that are not Extensions.
+   * @returns {boolean} true if this element is a slice whose type is Extension
+   */
+  private isExtensionSlice(): boolean {
+    return !!(this.sliceName != null && this.type?.some(type => type.code === 'Extension'));
+  }
+
+  private isCopiedExtensionSlice(): boolean {
+    if (
+      !this.isExtensionSlice() ||
+      this._original?.path !== this.path ||
+      this._original.id === this.id
+    ) {
+      return false;
+    }
+    // addSlice captures the original ID before setting sliceName, so use the
+    // terminal slice ID to recognize the same extension in another slice context.
+    const sliceIdSuffix = `.${this.path.split('.').pop()}:${this.sliceName}`;
+    return this.id.endsWith(sliceIdSuffix) && this._original.id.endsWith(sliceIdSuffix);
   }
 
   /**
@@ -1468,7 +1528,7 @@ export class ElementDefinition {
    * @param {string} type - the type to get the lineage for
    * @param {Fishable} fisher - A fishable implementation for finding definitions and metadata
    * @param {boolean} includeImposeProfiles - whether or not profiles declared via an imposeProfile
-   *   extension should be included in the lineage
+   *   or compliesWithProfile extension should be included in the lineage
    * @param {string[]} seenUrls - the list of URLs that have already been processed (for recursive calls)
    * @returns {Metadata[]} representing the lineage of the type
    */
@@ -1526,10 +1586,10 @@ export class ElementDefinition {
     }
 
     if (includeImposeProfiles) {
-      // Collect all the unseen impose profiles from the results
+      // Collect all the unseen impose profiles and compliesWith profiles from the results
       const imposeProfiles: string[] = [];
       results.forEach(md => {
-        md.imposeProfiles?.forEach(p => {
+        [...(md.imposeProfiles ?? []), ...(md.compliesWithProfiles ?? [])].forEach(p => {
           const url =
             p instanceof FshCanonical
               ? fisher.fishForMetadata(
@@ -1541,7 +1601,9 @@ export class ElementDefinition {
                   Type.Extension
                 )?.url
               : p;
-          if (url && !imposeProfiles.includes(url) && !seenUrls.includes(url)) {
+          // seenUrls are unversioned, and another version of a profile already in the lineage
+          // adds nothing that can be matched on
+          if (url && !imposeProfiles.includes(url) && !seenUrls.includes(url.split('|')[0])) {
             imposeProfiles.push(url);
           }
         });
@@ -2406,13 +2468,7 @@ export class ElementDefinition {
       this.assignFHIRValue(`"${value}"`, value, exactly, type);
     } else if (type == 'xhtml' && this.checkXhtml(value)) {
       this.assignFHIRValue(`"${value}"`, value, exactly, type);
-      // If we got here, the assigned value is valid. Replace the XML with a minimized version.
-      // For minimizer options, see: https://www.npmjs.com/package/html-minifier#options-quick-reference
-      this[exactly ? 'fixedXhtml' : 'patternXhtml'] = minify(value, {
-        collapseWhitespace: true,
-        html5: false,
-        keepClosingSlash: true
-      });
+      this[exactly ? 'fixedXhtml' : 'patternXhtml'] = minifyXhtml(value);
     } else {
       throw new MismatchedTypeError('string', value, type);
     }
@@ -2427,7 +2483,8 @@ export class ElementDefinition {
           logger.warn(`xhtml div elements should start and end with <div> tags for ${this.id}`);
         }
       }
-      return sax.parser(true).write(value).error == null;
+      sax.parser(true).write(value).close();
+      return true;
     } catch {
       return false;
     }
@@ -2840,18 +2897,13 @@ export class ElementDefinition {
     return targetElement?.children().map(e => {
       // Sometimes we want to avoid recapturing extensions, but if an element is not a slice
       // extension, we always capture it
-      const shouldCaptureOriginal =
-        recaptureSliceExtensions || e.sliceName == null || !e.path.endsWith('.extension');
+      const shouldCaptureOriginal = recaptureSliceExtensions || !e.isExtensionSlice();
       const eClone = e.clone(shouldCaptureOriginal);
       eClone.id = eClone.id.replace(targetElement.id, this.id);
       eClone.structDef = this.structDef;
       eClone.removeUninheritedExtensions();
       if (shouldCaptureOriginal) {
         eClone.captureOriginal();
-      } else if (eClone._original) {
-        // When not recapturing, we need to update the _original.id to match the new id,
-        // otherwise hasDiff() will return true due to the id difference alone
-        eClone._original.id = eClone.id;
       }
       return eClone;
     });
@@ -3044,6 +3096,18 @@ export class ElementDefinition {
     }
 
     return this.slicing;
+  }
+
+  /**
+   * Determines if this element's slicing was already closed before any rules were applied to it in
+   * the current definition (for example, because a parent profile closed it). A slicing that the
+   * current definition closes itself does not count, since authors typically declare the slicing
+   * before adding its slices.
+   * @see {@link http://hl7.org/fhir/R4/profiling.html#reslicing}
+   * @returns {boolean} true if the element inherited a closed slicing
+   */
+  hasInheritedClosedSlicing(): boolean {
+    return this._original?.slicing?.rules === 'closed';
   }
 
   /**

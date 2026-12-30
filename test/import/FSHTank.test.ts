@@ -527,6 +527,15 @@ describe('FSHTank', () => {
       expect(tank.fish('ExtensionInstance|2.0.0', Type.Extension)).toBeUndefined();
     });
 
+    it('should find an extension defined as an instance definition when fishing by its default url', () => {
+      expect(
+        tank.fish(
+          'http://hl7.org/fhir/us/minimal/StructureDefinition/ExtensionInstance',
+          Type.Extension
+        ).name
+      ).toBe('ExtensionInstance');
+    });
+
     it('should only find logical models when logical models are requested', () => {
       expect(tank.fish('log1', Type.Logical).name).toBe('Logical1');
       expect(
@@ -744,6 +753,21 @@ describe('FSHTank', () => {
       expect(tank.fish('ValueSetInstance|2.0.0', Type.ValueSet)).toBeUndefined();
     });
 
+    it('should find a valueset defined as an instance definition when fishing by its default url', () => {
+      expect(
+        tank.fish('http://hl7.org/fhir/us/minimal/ValueSet/ValueSetInstance2', Type.ValueSet).name
+      ).toBe('ValueSetInstance2');
+    });
+
+    it('should not find a valueset defined as an instance definition when fishing by a StructureDefinition url', () => {
+      expect(
+        tank.fish(
+          'http://hl7.org/fhir/us/minimal/StructureDefinition/ValueSetInstance2',
+          Type.ValueSet
+        )
+      ).toBeUndefined();
+    });
+
     it('should only find codesystems when codesystems are requested', () => {
       expect(tank.fish('cs1', Type.CodeSystem).name).toBe('CodeSystem1');
       expect(
@@ -811,6 +835,22 @@ describe('FSHTank', () => {
 
     it('should not find a codesystem defined as an instance definition when fishing with a version that does not match', () => {
       expect(tank.fish('CodeSystemInstance|2.0.0', Type.CodeSystem)).toBeUndefined();
+    });
+
+    it('should find a codesystem defined as an instance definition when fishing by its default url', () => {
+      expect(
+        tank.fish('http://hl7.org/fhir/us/minimal/CodeSystem/CodeSystemInstance2', Type.CodeSystem)
+          .name
+      ).toBe('CodeSystemInstance2');
+    });
+
+    it('should not find a codesystem defined as an instance definition when fishing by a StructureDefinition url', () => {
+      expect(
+        tank.fish(
+          'http://hl7.org/fhir/us/minimal/StructureDefinition/CodeSystemInstance2',
+          Type.CodeSystem
+        )
+      ).toBeUndefined();
     });
 
     it('should only find instances when instances are requested', () => {
@@ -1228,6 +1268,56 @@ describe('FSHTank', () => {
       });
     });
 
+    it('should find fsh compliesWithProfiles when they are declared using indexed rules', () => {
+      const profile = new Profile('CompliesWithProfile1');
+      profile.id = 'cwp1';
+      profile.parent = 'Patient';
+      addIndexedImposeProfileExtension(profile, 'http://example.org/imposedProfileA', 0);
+      addIndexedCompliesWithProfileExtension(profile, 'http://example.org/claimedProfileA', 1);
+      addIndexedCompliesWithProfileExtension(profile, 'http://example.org/claimedProfileB', 2);
+      const doc4 = new FSHDocument('doc4.fsh');
+      doc4.profiles.set(profile.name, profile);
+      tank.docs.push(doc4);
+
+      expect(tank.fishForMetadata('CompliesWithProfile1')).toEqual({
+        id: 'cwp1',
+        name: 'CompliesWithProfile1',
+        url: 'http://hl7.org/fhir/us/minimal/StructureDefinition/cwp1',
+        version: '1.0.0',
+        parent: 'Patient',
+        resourceType: 'StructureDefinition',
+        imposeProfiles: ['http://example.org/imposedProfileA'],
+        compliesWithProfiles: [
+          'http://example.org/claimedProfileA',
+          'http://example.org/claimedProfileB'
+        ]
+      });
+    });
+
+    it('should find fsh compliesWithProfiles when they are declared using named rules', () => {
+      const profile = new Profile('CompliesWithProfile2');
+      profile.id = 'cwp2';
+      profile.parent = 'Patient';
+      const extensionRule = new CaretValueRule('');
+      extensionRule.caretPath =
+        'extension[http://hl7.org/fhir/StructureDefinition/structuredefinition-compliesWithProfile].valueCanonical';
+      extensionRule.value = new FshCanonical('ClaimedProfile');
+      profile.rules.push(extensionRule);
+      const doc4 = new FSHDocument('doc4.fsh');
+      doc4.profiles.set(profile.name, profile);
+      tank.docs.push(doc4);
+
+      expect(tank.fishForMetadata('CompliesWithProfile2')).toEqual({
+        id: 'cwp2',
+        name: 'CompliesWithProfile2',
+        url: 'http://hl7.org/fhir/us/minimal/StructureDefinition/cwp2',
+        version: '1.0.0',
+        parent: 'Patient',
+        resourceType: 'StructureDefinition',
+        compliesWithProfiles: [new FshCanonical('ClaimedProfile')]
+      });
+    });
+
     it('should not find fish when fishing by invalid name/id/url', () => {
       expect(tank.fishForMetadata('ProfileFake')).toBeUndefined();
     });
@@ -1580,6 +1670,22 @@ function addIndexedImposeProfileExtension(
   const extensionValueRule = new CaretValueRule('');
   extensionValueRule.caretPath = `${extension}.valueCanonical`;
   extensionValueRule.value = imposedProfile;
+  profile.rules.push(extensionUrlRule, extensionValueRule);
+}
+
+function addIndexedCompliesWithProfileExtension(
+  profile: Profile,
+  claimedProfile: string | FshCanonical,
+  index?: number
+) {
+  const extension = index != null ? `extension[${index}]` : 'extension';
+  const extensionUrlRule = new CaretValueRule('');
+  extensionUrlRule.caretPath = `${extension}.url`;
+  extensionUrlRule.value =
+    'http://hl7.org/fhir/StructureDefinition/structuredefinition-compliesWithProfile';
+  const extensionValueRule = new CaretValueRule('');
+  extensionValueRule.caretPath = `${extension}.valueCanonical`;
+  extensionValueRule.value = claimedProfile;
   profile.rules.push(extensionUrlRule, extensionValueRule);
 }
 
