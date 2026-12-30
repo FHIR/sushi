@@ -2202,13 +2202,12 @@ export class ElementDefinition {
     fisher?: Fishable
   ) {
     const lineage = fisher ? this.getTypeLineage(type, fisher).map(meta => meta.sdType) : [];
-    if (!this.type.some(t => t.code === type || lineage.includes(t.code))) {
+    if (!this.type.some(t => this.getEffectiveType(t.code) === type || lineage.includes(t.code))) {
       throw new MismatchedTypeError(type, fshValue, this.type[0].code);
     }
 
     // Find the fixed[x] and pattern[x] variables to use
-    const fixedX = `fixed${upperFirst(type)}` as keyof ElementDefinition;
-    const patternX = `pattern${upperFirst(type)}` as keyof ElementDefinition;
+    const [fixedX, patternX] = this.getFixedAndPatternKeys(type);
 
     // Find any currently assigned values
     const currentElementValue = this[fixedX] ?? this[patternX] ?? this.assignedByAnyParent();
@@ -2277,9 +2276,8 @@ export class ElementDefinition {
   }
 
   private checkAssignedValueAgainstChild(child: ElementDefinition, fhirValue: any) {
-    const childType = child.type[0].code;
-    const fixedX = `fixed${upperFirst(childType)}` as keyof ElementDefinition;
-    const patternX = `pattern${upperFirst(childType)}` as keyof ElementDefinition;
+    const childType = child.getEffectiveType(child.type[0].code);
+    const [fixedX, patternX] = child.getFixedAndPatternKeys(childType);
     const currentChildValue = child[fixedX] ?? child[patternX];
     if (currentChildValue != null) {
       // find the element on fhirValue that would get assigned to the child.
@@ -2307,6 +2305,30 @@ export class ElementDefinition {
         }
       });
     }
+  }
+
+  /**
+   * Gets the names of the fixed[x] and pattern[x] properties for a value of the given type.
+   * @param {string} type - The FHIR type of the value
+   * @returns {[keyof ElementDefinition, keyof ElementDefinition]} - the fixed[x] and pattern[x] names
+   */
+  private getFixedAndPatternKeys(type: string): [keyof ElementDefinition, keyof ElementDefinition] {
+    const keyType = upperFirst(this.getEffectiveType(type));
+    return [
+      `fixed${keyType}` as keyof ElementDefinition,
+      `pattern${keyType}` as keyof ElementDefinition
+    ];
+  }
+
+  /**
+   * Gets the type to use for a type code on this element when fixing, patterning, and assigning values.
+   * The R4 definitions type Resource.id as a string, but it is an id (as it is in R5), so a string
+   * on it is treated as an id. See: https://github.com/FHIR/sushi/issues/1654
+   * @param {string} type - The type code
+   * @returns {string} - id for a string on Resource.id, otherwise the type code itself
+   */
+  private getEffectiveType(type: string): string {
+    return type === 'string' && this.base?.path === 'Resource.id' ? 'id' : type;
   }
 
   /**
@@ -2438,7 +2460,7 @@ export class ElementDefinition {
    * @throws {TypeNotFoundError} when the value does not match the type of the ElementDefinition
    */
   private assignString(value: string, exactly = false): void {
-    const type = this.type[0].code;
+    const type = this.getEffectiveType(this.type[0].code);
     if (
       type === 'string' ||
       (type === 'uri' && /^\S*$/.test(value)) ||

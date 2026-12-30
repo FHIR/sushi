@@ -386,8 +386,11 @@ describe('CodeSystemExporter', () => {
     const exported = exporter.export().codeSystems;
     expect(exported.length).toBe(1);
     expect(exported[0].id).toBe('No this is not allowed');
-    expect(loggerSpy.getLastMessage('error')).toMatch(/does not represent a valid FHIR id/s);
-    expect(loggerSpy.getLastMessage('error')).toMatch(/File: Strange\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/does not represent a valid FHIR id/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/File: Strange\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getLastMessage('error')).toMatch(
+      /Value does not match element type: id.*File: Strange\.fsh.*Line: 4\D*/s
+    );
   });
 
   it('should log a message when the code system overrides a valid id with an invalid Caret Rule', () => {
@@ -403,8 +406,11 @@ describe('CodeSystemExporter', () => {
     const exported = exporter.export().codeSystems;
     expect(exported.length).toBe(1);
     expect(exported[0].id).toBe('This is not allowed');
-    expect(loggerSpy.getLastMessage('error')).toMatch(/does not represent a valid FHIR id/s);
-    expect(loggerSpy.getLastMessage('error')).toMatch(/File: Strange\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/does not represent a valid FHIR id/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/File: Strange\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getLastMessage('error')).toMatch(
+      /Value does not match element type: id.*File: Strange\.fsh.*Line: 4\D*/s
+    );
   });
 
   it('should log a message when the code system has an invalid name', () => {

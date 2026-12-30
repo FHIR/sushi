@@ -206,8 +206,11 @@ describe('ValueSetExporter', () => {
     const exported = exporter.export().valueSets;
     expect(exported.length).toBe(1);
     expect(exported[0].id).toBe('StillDelicious!');
-    expect(loggerSpy.getLastMessage('error')).toMatch(/does not represent a valid FHIR id/s);
-    expect(loggerSpy.getLastMessage('error')).toMatch(/File: Breakfast\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/does not represent a valid FHIR id/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/File: Breakfast\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getLastMessage('error')).toMatch(
+      /Value does not match element type: id.*File: Breakfast\.fsh.*Line: 4\D*/s
+    );
   });
 
   it('should log a message when the value set overrides a valid id with an invalid Caret Rule', () => {
@@ -223,8 +226,11 @@ describe('ValueSetExporter', () => {
     const exported = exporter.export().valueSets;
     expect(exported.length).toBe(1);
     expect(exported[0].id).toBe('Oh No!');
-    expect(loggerSpy.getLastMessage('error')).toMatch(/does not represent a valid FHIR id/s);
-    expect(loggerSpy.getLastMessage('error')).toMatch(/File: Breakfast\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/does not represent a valid FHIR id/s);
+    expect(loggerSpy.getMessageAtIndex(-2, 'error')).toMatch(/File: Breakfast\.fsh.*Line: 4\D*/s);
+    expect(loggerSpy.getLastMessage('error')).toMatch(
+      /Value does not match element type: id.*File: Breakfast\.fsh.*Line: 4\D*/s
+    );
   });
 
   it('should log a message when the value set has an invalid name', () => {
