@@ -1,5 +1,9 @@
 # AGENTS.md — SUSHI Codebase Guide
 
+Canonical, machine-readable conventions for automated agents working in **SUSHI**.
+
+**Precedence.** This file is authoritative for commands, conventions, and invariants an agent must follow. [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`BEST-PRACTICES.md`](BEST-PRACTICES.md) are authoritative for contribution process and coding rationale; [`README.md`](README.md) is authoritative for user-facing behavior and configuration reference. Look there for the "why". If this file contradicts the repository itself, the repository wins — fix this file.
+
 ## What this project is
 
 SUSHI ("SUSHI Unshortens Short Hand Inputs") is a TypeScript CLI compiler and library that converts FHIR Shorthand (FSH) source files into FHIR R4/R4B/R5 JSON artifacts (StructureDefinitions, CodeSystems, ValueSets, Instances, etc.) for use in FHIR Implementation Guides (IGs).
@@ -43,10 +47,45 @@ dist/                     Compiled output (do not edit)
 
 Always run `npm run check` before submitting a PR.
 
+Note that `npm run lint` runs a full emitting `tsc` before ESLint, so it writes `dist/`. `npm run lint:fix` uses `tsc --noEmit` and does not.
+
+### Running a subset of tests
+
+The runner is **Jest** (`jest.config.js`, `testMatch: **/test/**/*.test.(ts|js)`). Prefer the smallest command that covers the change; escalate to the full suite only when the focused run indicates you need to.
+
+```
+npm test                                          # full suite
+npm test -- test/fshtypes/rules/CardRule.test.ts  # scoped: one file or path
+npm test -- <path> -t "<test name substring>"     # focused: one describe/it
+```
+
+Everything after `--` is passed through to Jest, so `-t`, `--testPathPattern`, and `--watch` all work. Coverage is collected on every run unless `CI=true` is set in the environment; set it to speed up focused runs.
+
+## Toolchain pins
+
+- **Node 22** — pinned in `.nvmrc` (`22`) and `.tool-versions` (`nodejs 22.24.0`). The supported runtime range is declared in `package.json` `engines` (see "Dependency constraints").
+- **TypeScript**, configured in `tsconfig.json`: `target` ES2023, `module` **NodeNext** (emitting CommonJS), `lib` ES2023 + DOM, `rootDir` `src`, `outDir` `dist`, `declaration` and `sourceMap` on, `esModuleInterop` on, `resolveJsonModule` on, `useDefineForClassFields` off. Only `src/**/*` is included. `test/tsconfig.json` extends the root config and adds `isolatedModules: true` and `noEmit: true`.
+- Warnings are **not** errors, but `npm run lint` runs `tsc` first, so any type error fails lint.
+
 TypeScript uses `NodeNext` mode with CommonJS output. The build and watch hooks generate
 `build/antlr-types/` for type resolution. If install scripts were skipped, run
 `npm run prepare:antlr-types` before type-checking. See [ANTLR runtime declarations](README.md#antlr-runtime-declarations)
 for the upstream issues and removal steps.
+
+## Run
+
+SUSHI is a CLI whose entry point is `dist/app.js` (`bin.sushi`); the library entry is `dist/index.js`. Build first, then run:
+
+```
+npm run build
+node dist/app.js <path-to-fsh-project> -o <output-dir>
+```
+
+To run without building:
+
+```
+npx ts-node src/app.ts <path-to-fsh-project> -o <output-dir>
+```
 
 ## Architecture: the compile pipeline
 
@@ -115,7 +154,18 @@ Read `DEPENDENCY-NOTES.md` before upgrading packages with deferred major updates
 - TypeScript strict mode is enabled with three exceptions. `strictNullChecks`, `strictPropertyInitialization`, and `useUnknownInCatchVariables` remain disabled.
 - ESLint + Prettier enforce formatting. Run `npm run lint:fix && npm run prettier:fix` after changes.
 - Prefer self-explanatory code; add comments only for non-obvious constraints or workarounds.
-- Keep the CommonJS build. Verify that ESM dependencies load synchronously on Node 22.22.2 and that Jest can transform them.
+- Formatting is defined by `.prettierrc`: single quotes, no trailing commas, `printWidth` 100, `tabWidth` 2, `arrowParens: "avoid"`, `endOfLine: "auto"`. It is enforced by `npm run prettier`, not by the build.
+- Match the surrounding file. Consistency with neighbouring code beats any general preference.
+
+### Architectural invariants
+
+These are decisions, not preferences. Violating one is a review Blocker.
+
+- **Keep the CommonJS build.** Verify that ESM dependencies load synchronously on Node 22.22.2 and that Jest can transform them. Read `DEPENDENCY-NOTES.md` before upgrading packages with deferred major updates.
+- **Respect the supported Node.js range** (`^22.22.2 || ^24.15.0 || >=26.0.0`). Do not adopt APIs or dependencies that require a newer runtime floor.
+- **Generated parser code is not hand-edited.** `src/import/generated/` comes from the ANTLR grammar in `antlr/src/main/antlr4/FSH.g4` via `npm run build:grammar` (requires Java/Gradle). Change the grammar, regenerate — never patch the output. It is excluded from coverage for the same reason.
+- **`dist/` is build output.** Never edit it; it is regenerated by `npm run build` and deleted by `del-cli` at the start of every build.
+- **Fishing is the lookup mechanism.** Resolve artifacts through the `Fishable` interface / `MasterFisher` rather than reaching into `FSHTank` or `FHIRDefinitions` directly.
 
 ## FHIR/FSH domain knowledge
 
@@ -123,3 +173,24 @@ Read `DEPENDENCY-NOTES.md` before upgrading packages with deferred major updates
 - FHIR canonical URLs uniquely identify artifacts; `valid-url` is used to validate them.
 - "Slicing" is a core FHIR concept for constraining arrays of elements; its complexity is concentrated in `ElementDefinition.ts` and `StructureDefinitionExporter.ts`.
 - The `Fishable` interface (`src/utils/Fishable.ts`) and its `Type` enum are the primary lookup mechanism throughout the codebase.
+
+## Commit conventions
+
+**SUSHI does not use conventional commits.** Do not write `feat(scope): …` or `fix(scope): …` here — it does not match the history and will look out of place.
+
+- **Subject**: imperative, sentence case, no type prefix, target ≤ 72 characters. Real examples from `master`: `Fix processing of slices on choice elements`, `Replace extract zip`, `Make copyrightYear and releaseLabel optional`.
+- **Do not hand-append `(#NNNN)`.** PRs are squash-merged and GitHub appends the PR number to the subject automatically. Local phase commits carry a bare subject.
+- **Trailers**: `Co-authored-by: Name <email>` is used in this repository and should be included when applicable, after a blank line at the end of the message.
+- One logical change per commit.
+- Agents **do not push** and **do not open pull requests** unless the user explicitly asks. See "Agent guardrails".
+
+## Agent guardrails
+
+- Read this file before proposing any build, test, or lint command. **Never invent a command.** If something you need is not documented here, say so rather than guessing.
+- Prefer the smallest targeted verification that covers the change; escalate to the full suite only when the targeted run indicates it is needed. The full suite is large — use the scoped and focused forms above.
+- Do not add new linting, building, or testing tooling without being asked.
+- **Do not hand-edit generated or build output**: `src/import/generated/` (regenerate via `npm run build:grammar`) and `dist/` (regenerate via `npm run build`).
+- **Do not bump a pinned dependency** listed under "Dependency constraints" without reading `DEPENDENCY-NOTES.md` and stating why the constraint no longer applies.
+- Do not enable `strictNullChecks`, `strictPropertyInitialization`, or `useUnknownInCatchVariables` as a side effect of another change; that is a project-wide decision with a large blast radius.
+- Regression tests (`npm run regression`) hit real-world IG repositories over the network and are slow. Run them only when asked or when the change plausibly affects IG output.
+
